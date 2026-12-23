@@ -9,200 +9,148 @@
   <meta name="theme-color" content="#0b1117" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <title>Fusion Airborne Mission Planner — PWA</title>
+  <title>Fusion Airborne Mission Planner — Elite PWA</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
-    :root {
-      --bg: #0b1117;
-      --panel: #111923;
-      --panel-2: #16212e;
-      --border: #243447;
-      --accent: #38bdf8;
-      --amber: #f59e0b;
-      --green: #22c55e;
-      --red: #ef4444;
-      --purple: #a855f7;
-    }
+    :root { --bg: #0b1117; --panel: #111923; --panel-2: #16212e; --border: #243447; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100dvh;
-      max-height: 100dvh;
-      overflow: hidden;
-      background: var(--bg);
-      color: #e6edf3;
+      margin: 0; padding: 0; width: 100%; height: 100dvh; max-height: 100dvh;
+      overflow: hidden; background: var(--bg); color: #e6edf3;
       font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    .safe-top { padding-top: max(env(safe-area-inset-top), 8px); }
-    .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
-    #map {
-      width: 100%;
-      height: 100%;
-      min-height: 180px;
-      background: #0b1117;
-      z-index: 1;
-    }
-    .leaflet-control-attribution {
-      background: rgba(11, 17, 23, 0.72) !important;
-      color: #8b9bb0 !important;
-      font-size: 9px !important;
-    }
+    .safe-top { padding-top: max(env(safe-area-inset-top), 6px); }
+    .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 14px); }
+    #map { width: 100%; height: 100%; min-height: 160px; background: #0b1117; z-index: 1; }
+    .leaflet-control-attribution { background: rgba(11,17,23,.72) !important; color: #8b9bb0 !important; font-size: 9px !important; }
     .leaflet-control-attribution a { color: #67e8f9 !important; }
-    .leaflet-bar a {
-      background: #111923 !important;
-      color: #e6edf3 !important;
-      border-color: #243447 !important;
-    }
+    .leaflet-bar a { background: #111923 !important; color: #e6edf3 !important; border-color: #243447 !important; }
     .pin-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 9999px;
-      font-weight: 700;
-      font-size: 11px;
-      letter-spacing: 0.04em;
-      white-space: nowrap;
-      border: 1.5px solid rgba(255,255,255,0.85);
-      box-shadow: 0 2px 10px rgba(0,0,0,0.65);
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 9999px;
+      font-weight: 700; font-size: 10px; letter-spacing: .04em; white-space: nowrap;
+      border: 1.5px solid rgba(255,255,255,.85); box-shadow: 0 2px 10px rgba(0,0,0,.65);
     }
-    .sheet {
-      transition: transform 0.25s cubic-bezier(.22,1,.36,1);
-    }
-    .tab-active {
-      color: #38bdf8;
-      border-bottom: 2px solid #38bdf8;
-      background: rgba(56, 189, 248, 0.08);
-    }
+    .tab-active { color: #38bdf8; border-bottom: 2px solid #38bdf8; background: rgba(56,189,248,.09); }
+    .subtab-active { background: rgba(56,189,248,.18); color: #7dd3fc; border-color: rgba(56,189,248,.45); }
     input[type="number"], input[type="text"], select, textarea {
-      background: #0d1520;
-      border: 1px solid #243447;
-      color: #f1f5f9;
-      border-radius: 8px;
-      padding: 6px 8px;
-      font-size: 13px;
-      outline: none;
+      background: #0d1520; border: 1px solid #243447; color: #f1f5f9;
+      border-radius: 7px; padding: 5px 7px; font-size: 12px; outline: none;
     }
-    input:focus, select:focus, textarea:focus {
-      border-color: #38bdf8;
-    }
+    input:focus, select:focus, textarea:focus { border-color: #38bdf8; }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-thumb { background: #243447; border-radius: 9999px; }
   </style>
 </head>
 <body class="flex flex-col h-[100dvh] w-full overflow-hidden">
 
-  <!-- Top Tactical Status Bar -->
+  <!-- Top Header -->
   <header class="safe-top flex items-center justify-between px-3 pb-2 bg-[#0d141c] border-b border-[#243447] z-30 shrink-0">
     <div class="flex items-center gap-2 min-w-0">
-      <div class="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+      <div class="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
         <i data-lucide="crosshair" class="w-4 h-4 text-sky-400"></i>
       </div>
       <div class="min-w-0">
-        <div class="flex items-center gap-2">
-          <h1 class="text-sm font-bold tracking-wide text-white truncate">Fusion AMP</h1>
-          <span id="badge-jump-type" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">HALO</span>
-          <span id="badge-gonogo" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">GO</span>
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white truncate">Fusion AMP Elite</h1>
+          <span id="badge-jump-type" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">HALO</span>
+          <span id="badge-gonogo" class="text-[9px] font-bold px-1.5 py-0.5 rounded border">GO</span>
         </div>
-        <div id="header-mgrs" class="text-[11px] text-slate-400 font-mono truncate">17SPV5699003226</div>
+        <div id="header-mgrs" class="text-[10px] text-slate-400 font-mono truncate">17SPV5699003226</div>
       </div>
     </div>
 
-    <div class="flex items-center gap-1.5 shrink-0">
-      <button id="btn-gps-quick" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#16212e] hover:bg-[#1e2d3f] border border-[#243447] text-slate-200 transition">
-        <i data-lucide="locate-fixed" class="w-3.5 h-3.5 text-emerald-400"></i>
-        <span class="hidden sm:inline">GPS</span>
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="btn-units" class="px-2 py-1 rounded-md text-[10px] font-bold bg-[#16212e] border border-[#243447] text-slate-200" title="Toggle Metric / Imperial">MET</button>
+      <button id="btn-clean" class="px-2 py-1 rounded-md text-[10px] font-bold bg-[#16212e] border border-[#243447] text-slate-200" title="Clean Map Mode">Clean</button>
+      <button id="btn-gps-quick" class="p-1.5 rounded-md bg-[#16212e] border border-[#243447] text-emerald-400" title="Start/Stop GPS">
+        <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
       </button>
-      <button id="btn-recenter" class="p-1.5 rounded-lg bg-[#16212e] hover:bg-[#1e2d3f] border border-[#243447] text-slate-200 transition" title="Fit Mission">
+      <button id="btn-recenter" class="p-1.5 rounded-md bg-[#16212e] border border-[#243447] text-slate-200" title="Fit Mission">
         <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
-      </button>
-      <button id="btn-export-top" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
-        <i data-lucide="download" class="w-3.5 h-3.5"></i>
-        <span class="hidden sm:inline">Export</span>
       </button>
     </div>
   </header>
 
-  <!-- Main Workspace: Map + Side/Bottom Drawer -->
+  <!-- Main Workspace -->
   <div class="flex-1 min-h-0 flex flex-col lg:flex-row relative overflow-hidden">
 
-    <!-- Map Container -->
-    <div id="map-wrapper" class="relative flex-1 min-h-[180px] lg:h-full transition-all duration-200">
+    <!-- Map Area -->
+    <div id="map-wrapper" class="relative flex-1 min-h-[160px] lg:h-full">
       <div id="map"></div>
 
-      <!-- Floating Map Layer Controls -->
-      <div class="absolute top-3 right-3 z-[400] flex flex-col gap-1.5">
-        <button id="btn-basemap" class="px-2.5 py-1.5 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[11px] font-semibold text-slate-200 shadow-lg flex items-center gap-1.5">
-          <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400"></i>
+      <!-- Floating Map Controls -->
+      <div class="absolute top-2.5 right-2.5 z-[400] flex flex-col gap-1">
+        <button id="btn-basemap" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[10px] font-semibold text-slate-200 shadow-lg flex items-center gap-1">
+          <i data-lucide="layers" class="w-3 h-3 text-sky-400"></i>
           <span id="basemap-label">Satellite</span>
         </button>
-        <button id="btn-grid-toggle" class="px-2.5 py-1.5 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[11px] font-semibold text-slate-200 shadow-lg flex items-center gap-1.5">
-          <i data-lucide="grid-3x3" class="w-3.5 h-3.5 text-amber-400"></i>
+        <button id="btn-grid-toggle" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[10px] font-semibold text-slate-200 shadow-lg flex items-center gap-1">
+          <i data-lucide="grid-3x3" class="w-3 h-3 text-amber-400"></i>
           <span id="grid-label">Grid 500m</span>
         </button>
-        <button id="btn-tap-dip" class="px-2.5 py-1.5 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[11px] font-semibold text-slate-200 shadow-lg flex items-center gap-1.5">
-          <i data-lucide="map-pin" class="w-3.5 h-3.5 text-rose-400"></i>
+        <button id="btn-tap-dip" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[10px] font-semibold text-slate-200 shadow-lg flex items-center gap-1">
+          <i data-lucide="map-pin" class="w-3 h-3 text-rose-400"></i>
           <span>Set DIP</span>
         </button>
       </div>
 
-      <!-- Floating Live Readout Pill -->
-      <div class="absolute bottom-3 left-3 right-3 lg:right-auto z-[400] pointer-events-none">
-        <div class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-xl bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[11px] shadow-xl pointer-events-auto">
+      <!-- Compact Live HUD -->
+      <div id="map-hud" class="absolute bottom-2 left-2 right-2 lg:right-auto z-[400] pointer-events-none">
+        <div class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5 px-2.5 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[10px] shadow-xl pointer-events-auto">
           <div><span class="text-slate-400">FF:</span> <strong id="hud-ff" class="text-sky-300 font-mono">--</strong></div>
           <div><span class="text-slate-400">CD:</span> <strong id="hud-cd" class="text-amber-300 font-mono">--</strong></div>
           <div><span class="text-slate-400">Throw:</span> <strong id="hud-throw" class="text-emerald-300 font-mono">--</strong></div>
-          <div class="hidden sm:block"><span class="text-slate-400">HDG M/T:</span> <strong id="hud-hdg" class="text-white font-mono">--</strong></div>
+          <div><span class="text-slate-400">Risk:</span> <strong id="hud-risk" class="text-white font-mono">--</strong></div>
         </div>
       </div>
 
-      <!-- Toast -->
-      <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[1000] px-3.5 py-2 rounded-lg bg-[#16212e] border border-sky-400/50 text-xs font-medium text-white shadow-2xl"></div>
+      <div id="toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-[1000] px-3 py-1.5 rounded-lg bg-[#16212e] border border-sky-400/50 text-[11px] font-medium text-white shadow-2xl"></div>
     </div>
 
-    <!-- Side Panel (Desktop) / Bottom Drawer (iPhone) -->
-    <aside id="control-panel" class="w-full lg:w-[390px] xl:w-[420px] h-[44dvh] lg:h-full min-h-0 bg-[#111923] border-t lg:border-t-0 lg:border-l border-[#243447] flex flex-col shrink-0 z-20 transition-all duration-200">
-      <!-- Tabs -->
+    <!-- Control Panel (Bottom Drawer on iPhone / Sidebar on Desktop) -->
+    <aside id="control-panel" class="w-full lg:w-[410px] xl:w-[440px] h-[45dvh] lg:h-full min-h-0 bg-[#111923] border-t lg:border-t-0 lg:border-l border-[#243447] flex flex-col shrink-0 z-20 transition-all duration-200">
+      <!-- Primary Tabs -->
       <nav class="flex border-b border-[#243447] bg-[#0d141c] shrink-0 overflow-x-auto">
-        <button data-tab="mission" class="tab-btn tab-active flex-1 min-w-[72px] py-2.5 px-2 text-xs font-semibold flex flex-col items-center gap-0.5 text-slate-400">
-          <i data-lucide="compass" class="w-4 h-4"></i>
-          <span>Mission</span>
+        <button data-tab="mission" class="tab-btn tab-active flex-1 min-w-[54px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="compass" class="w-3.5 h-3.5"></i><span>Mission</span>
         </button>
-        <button data-tab="winds" class="tab-btn flex-1 min-w-[72px] py-2.5 px-2 text-xs font-semibold flex flex-col items-center gap-0.5 text-slate-400">
-          <i data-lucide="wind" class="w-4 h-4"></i>
-          <span>Winds</span>
+        <button data-tab="winds" class="tab-btn flex-1 min-w-[54px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="wind" class="w-3.5 h-3.5"></i><span>Winds</span>
         </button>
-        <button data-tab="gps" class="tab-btn flex-1 min-w-[72px] py-2.5 px-2 text-xs font-semibold flex flex-col items-center gap-0.5 text-slate-400">
-          <i data-lucide="navigation" class="w-4 h-4"></i>
-          <span>GPS</span>
+        <button data-tab="console" class="tab-btn flex-1 min-w-[54px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i><span>Console</span>
         </button>
-        <button data-tab="card" class="tab-btn flex-1 min-w-[64px] py-2.5 px-2 text-xs font-semibold flex flex-col items-center gap-0.5 text-slate-400">
-          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
-          <span>Card</span>
+        <button data-tab="layers" class="tab-btn flex-1 min-w-[54px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i><span>Layers</span>
         </button>
-        <button id="btn-panel-size" class="lg:hidden px-2.5 py-2 text-[10px] font-bold text-sky-400 border-l border-[#243447] flex flex-col items-center justify-center gap-0.5 shrink-0" title="Expand/Shrink Panel">
-          <i data-lucide="chevrons-up" id="panel-size-icon" class="w-4 h-4"></i>
+        <button data-tab="gps" class="tab-btn flex-1 min-w-[48px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="navigation" class="w-3.5 h-3.5"></i><span>GPS</span>
+        </button>
+        <button data-tab="export" class="tab-btn flex-1 min-w-[50px] py-2 px-1 text-[10px] font-semibold flex flex-col items-center gap-0.5 text-slate-400">
+          <i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>Export</span>
+        </button>
+        <button id="btn-panel-size" class="lg:hidden px-2 py-1.5 text-[9px] font-bold text-sky-400 border-l border-[#243447] flex flex-col items-center justify-center gap-0.5 shrink-0">
+          <i data-lucide="chevrons-up" id="panel-size-icon" class="w-3.5 h-3.5"></i>
           <span id="panel-size-label">Full</span>
         </button>
       </nav>
 
-      <!-- Tab Content -->
-      <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 pb-10 space-y-3 safe-bottom" style="-webkit-overflow-scrolling: touch;">
+      <!-- Scrollable Content -->
+      <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 pb-12 space-y-3 safe-bottom" style="-webkit-overflow-scrolling: touch;">
 
-        <!-- MISSION TAB -->
-        <section id="tab-mission" class="tab-pane space-y-3">
+        <!-- ==================== MISSION TAB ==================== -->
+        <section id="tab-mission" class="tab-pane space-y-2.5">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Mission Name</label>
+              <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Mission Name</label>
               <input id="inp-name" type="text" class="w-full" />
             </div>
             <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Jump Profile</label>
+              <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Jump Profile</label>
               <select id="inp-jump-type" class="w-full">
                 <option value="HALO">HALO</option>
                 <option value="HAHO">HAHO</option>
@@ -213,117 +161,106 @@
 
           <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold text-rose-400 uppercase tracking-wider">DIP (Desired Impact Point)</span>
-              <span class="text-[10px] text-slate-400">Drag pin or edit</span>
+              <span class="text-[10px] font-bold text-rose-400 uppercase tracking-wider">DIP (Target Impact Point)</span>
+              <span id="dip-grade-pill" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Good</span>
             </div>
             <div class="flex gap-1.5">
-              <input id="inp-dip-mgrs" type="text" placeholder="17SPV5699003226" class="flex-1 font-mono text-xs uppercase" />
+              <input id="inp-dip-mgrs" type="text" placeholder="17SPV5699003226" class="flex-1 font-mono uppercase" />
               <button id="btn-apply-mgrs" class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-semibold">Go</button>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-[10px] text-slate-400 mb-0.5">Latitude</label>
-                <input id="inp-dip-lat" type="number" step="0.00001" class="w-full font-mono text-xs" />
-              </div>
-              <div>
-                <label class="block text-[10px] text-slate-400 mb-0.5">Longitude</label>
-                <input id="inp-dip-lon" type="number" step="0.00001" class="w-full font-mono text-xs" />
-              </div>
+              <div><label class="block text-[10px] text-slate-400">Lat</label><input id="inp-dip-lat" type="number" step="0.00001" class="w-full font-mono" /></div>
+              <div><label class="block text-[10px] text-slate-400">Lon</label><input id="inp-dip-lon" type="number" step="0.00001" class="w-full font-mono" /></div>
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Exit Alt (ft AGL)</label>
-              <input id="inp-exit-alt" type="number" step="100" class="w-full font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Open Alt (ft AGL)</label>
-              <input id="inp-open-alt" type="number" step="100" class="w-full font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Heading Mag (°)</label>
-              <input id="inp-hdg-mag" type="number" step="0.5" min="0" max="360" class="w-full font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Mag Var (°E)</label>
-              <input id="inp-mag-var" type="number" step="0.1" class="w-full font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Aircraft TAS (kt)</label>
-              <input id="inp-tas" type="number" step="1" class="w-full font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Jumpers / Stick</label>
-              <input id="inp-jumpers" type="number" min="1" max="64" class="w-full font-mono" />
-            </div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Exit Alt (ft AGL)</label><input id="inp-exit-alt" type="number" step="100" class="w-full font-mono" /></div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Open Alt (ft AGL)</label><input id="inp-open-alt" type="number" step="100" class="w-full font-mono" /></div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Heading Mag (°)</label><input id="inp-hdg-mag" type="number" step="0.5" min="0" max="360" class="w-full font-mono" /></div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Mag Var (°E)</label><input id="inp-mag-var" type="number" step="0.1" class="w-full font-mono" /></div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Aircraft TAS (kt)</label><input id="inp-tas" type="number" step="1" class="w-full font-mono" /></div>
+            <div><label class="block text-[10px] uppercase text-slate-400 mb-0.5">Heading True</label><div id="out-hdg-true" class="px-2 py-1.5 rounded-lg bg-[#0d1520] border border-[#243447] font-mono text-xs text-sky-300">--</div></div>
           </div>
 
           <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-bold text-sky-400 uppercase tracking-wider">Canopy & Drift</span>
-              <select id="inp-canopy-preset" class="text-[11px] py-1 px-2">
+              <span class="text-[10px] font-bold text-sky-400 uppercase tracking-wider">Canopy & Glide Model</span>
+              <select id="inp-canopy-preset" class="text-[11px] py-0.5 px-1.5">
                 <option value="RA-1">RA-1</option>
                 <option value="MC-6">MC-6</option>
                 <option value="T-11">T-11</option>
                 <option value="Custom">Custom</option>
               </select>
             </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-[10px] text-slate-400 mb-0.5">FS (kt)</label>
-                <input id="inp-canopy-fs" type="number" step="0.1" class="w-full font-mono text-xs" />
-              </div>
-              <div>
-                <label class="block text-[10px] text-slate-400 mb-0.5">Drift K</label>
-                <input id="inp-canopy-k" type="number" step="0.5" class="w-full font-mono text-xs" />
-              </div>
-              <div>
-                <label class="block text-[10px] text-slate-400 mb-0.5">SF (kft)</label>
-                <input id="inp-sf-kft" type="number" step="0.1" class="w-full font-mono text-xs" />
-              </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <div><label class="block text-[9px] text-slate-400">Fwd Spd (kt)</label><input id="inp-canopy-fs" type="number" step="0.1" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">Drift K</label><input id="inp-canopy-k" type="number" step="0.5" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">SF (kft)</label><input id="inp-sf-kft" type="number" step="0.1" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">Best Glide</label><input id="inp-glide-best" type="number" step="0.1" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">Min Glide</label><input id="inp-glide-min" type="number" step="0.1" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">Jumpers/Stick</label><input id="inp-jumpers" type="number" min="1" max="64" class="w-full font-mono" /></div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <div><label class="block text-[9px] text-slate-400">Stick Count</label><input id="inp-sticks" type="number" min="1" max="8" class="w-full font-mono" /></div>
+              <div><label class="block text-[9px] text-slate-400">Stick Sep (s)</label><input id="inp-stick-sep" type="number" min="0" step="0.5" class="w-full font-mono" /></div>
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Heading True</div>
-              <div id="out-hdg-true" class="text-xs font-bold font-mono text-white">--</div>
-            </div>
-            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Sticks</div>
-              <input id="inp-sticks" type="number" min="1" max="8" class="w-full text-center font-mono text-xs py-0.5 mt-0.5" />
-            </div>
-            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Sep (s)</div>
-              <input id="inp-stick-sep" type="number" min="0" step="0.5" class="w-full text-center font-mono text-xs py-0.5 mt-0.5" />
-            </div>
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-1.5">
+            <label class="block text-[10px] font-bold text-purple-300 uppercase tracking-wider">HAHO Route Waypoints (one per line: lat,lon or MGRS)</label>
+            <textarea id="inp-route-wps" rows="2" class="w-full font-mono text-[11px]" placeholder="35.265,-79.285&#10;17SPV5699003226"></textarea>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-save-mission" class="py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">Save Mission Values</button>
+            <button id="btn-run-analysis" class="py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Run Full Analysis</button>
           </div>
         </section>
 
-        <!-- WINDS TAB -->
-        <section id="tab-winds" class="tab-pane hidden space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400">Winds Aloft Layers</h2>
-              <p id="wind-status" class="text-[11px] text-slate-400">Loaded 11 layers</p>
+        <!-- ==================== WINDS TAB ==================== -->
+        <section id="tab-winds" class="tab-pane hidden space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Live Weather Import (Open-Meteo)</span>
+              <span id="wind-model-status" class="text-[9px] text-slate-400">Ready</span>
             </div>
             <div class="flex gap-1.5">
-              <button id="btn-add-wind" class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-semibold">+ Add</button>
-              <button id="btn-import-winds" class="px-2.5 py-1 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-xs font-semibold">Import</button>
+              <select id="sel-wx-model" class="flex-1 text-xs">
+                <option value="best_match">Open-Meteo Best Match</option>
+                <option value="gfs_seamless">GFS (Global Forecast System)</option>
+                <option value="ecmwf_ifs025">ECMWF IFS</option>
+              </select>
+              <button id="btn-fetch-wx" class="px-3 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs shrink-0">Fetch</button>
+            </div>
+          </div>
+
+          <!-- Wind Profile Chart -->
+          <div class="p-2 rounded-xl bg-[#0d1520] border border-[#243447]">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Wind Speed vs Altitude (ft AGL)</div>
+            <div class="relative h-44 w-full">
+              <canvas id="wind-chart"></canvas>
+            </div>
+          </div>
+
+          <div id="wind-warnings" class="space-y-1"></div>
+
+          <div class="flex items-center justify-between">
+            <span id="wind-status" class="text-[11px] text-slate-400">11 active layers</span>
+            <div class="flex gap-1.5">
+              <button id="btn-add-wind" class="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[11px] font-semibold">+ Add</button>
+              <button id="btn-import-winds" class="px-2 py-1 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-[11px] font-semibold">Paste CSV</button>
             </div>
           </div>
 
           <div id="wind-import-box" class="hidden p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
-            <label class="block text-[10px] text-slate-400">Paste CSV lines: <code class="text-sky-300">alt_ft, dir_from_deg, speed_kt</code></label>
-            <textarea id="inp-wind-paste" rows="4" class="w-full font-mono text-xs" placeholder="10000, 248, 14&#10;8000, 255, 14&#10;4000, 241, 7"></textarea>
+            <label class="block text-[10px] text-slate-400">Paste Mark Schulze / CSV: <code class="text-sky-300">alt_ft, dir_from_deg, speed_kt</code></label>
+            <textarea id="inp-wind-paste" rows="4" class="w-full font-mono text-xs" placeholder="10000, 248, 14&#10;8000, 255, 14"></textarea>
             <div class="flex justify-end gap-1.5">
               <button id="btn-wind-paste-cancel" class="px-2.5 py-1 rounded-lg bg-[#16212e] text-xs text-slate-300">Cancel</button>
               <button id="btn-wind-paste-apply" class="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">Apply</button>
             </div>
           </div>
-
-          <div id="wind-warnings" class="space-y-1"></div>
 
           <div class="rounded-xl border border-[#243447] overflow-hidden">
             <table class="w-full text-xs">
@@ -340,94 +277,84 @@
           </div>
         </section>
 
-        <!-- GPS TAB -->
-        <section id="tab-gps" class="tab-pane hidden space-y-3">
-          <div class="p-3 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2.5">
+        <!-- ==================== CONSOLE TAB ==================== -->
+        <section id="tab-console" class="tab-pane hidden space-y-2.5">
+          <div class="flex gap-1 overflow-x-auto pb-1">
+            <button data-sub="card" class="subtab-btn subtab-active px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Mission Card</button>
+            <button data-sub="math" class="subtab-btn px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Jump Math</button>
+            <button data-sub="risk" class="subtab-btn px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Risk & Ready</button>
+            <button data-sub="alts" class="subtab-btn px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Alternates</button>
+            <button data-sub="hazards" class="subtab-btn px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Hazards</button>
+          </div>
+
+          <div id="sub-card" class="sub-pane space-y-2"></div>
+          <div id="sub-math" class="sub-pane hidden space-y-2"></div>
+          <div id="sub-risk" class="sub-pane hidden space-y-2"></div>
+          <div id="sub-alts" class="sub-pane hidden space-y-2"></div>
+          <div id="sub-hazards" class="sub-pane hidden space-y-2"></div>
+        </section>
+
+        <!-- ==================== LAYERS (VIEWER CONTROLS) TAB ==================== -->
+        <section id="tab-layers" class="tab-pane hidden space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">iPhone Live GPS</span>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Map Overlays & Viewer Controls</span>
+              <button id="btn-layers-all" class="text-[10px] text-sky-300 font-semibold">Reset All On</button>
+            </div>
+            <div id="layer-toggles" class="grid grid-cols-2 gap-1.5 text-[11px]"></div>
+          </div>
+          <p class="text-[10px] text-slate-400 leading-relaxed">
+            This PWA uses Esri Satellite & Topo imagery with 2D tactical glide/drift cones, rings, vectors, and risk heatmaps. Cesium 3D globe streaming is omitted because it requires a private Ion token and heavy WebGL memory on iPhone.
+          </p>
+        </section>
+
+        <!-- ==================== GPS TAB ==================== -->
+        <section id="tab-gps" class="tab-pane hidden space-y-2.5">
+          <div class="p-3 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Device GPS / Live Tracking</span>
               <span id="gps-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">IDLE</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <button id="btn-gps-start" class="py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Start GPS</button>
+              <button id="btn-gps-start" class="py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs">Start GPS</button>
               <button id="btn-gps-stop" class="py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Stop GPS</button>
             </div>
-            <div class="space-y-1.5 text-xs">
-              <label class="flex items-center gap-2 cursor-pointer">
-                <input id="chk-gps-follow" type="checkbox" checked class="accent-sky-400" />
-                <span>Follow camera on GPS fix</span>
-              </label>
-              <button id="btn-gps-set-dip" class="w-full py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-300 font-semibold text-xs">Set DIP to Current GPS Fix</button>
+            <div class="flex flex-col gap-1.5 text-xs">
+              <label class="flex items-center gap-2"><input id="chk-gps-follow" type="checkbox" checked class="accent-sky-400" /> Auto-follow camera</label>
+              <div class="flex items-center justify-between">
+                <span>DIP Mode</span>
+                <select id="sel-gps-dip-mode" class="text-xs py-0.5 px-2">
+                  <option value="lock">Lock (fixed DIP)</option>
+                  <option value="follow">Follow (move DIP to GPS)</option>
+                </select>
+              </div>
+              <button id="btn-gps-set-dip" class="w-full py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-300 font-semibold text-xs">Use GPS as DIP (One-Time)</button>
               <button id="btn-gps-clear-track" class="w-full py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-slate-300 text-xs">Clear Breadcrumb Track</button>
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Fix Lat / Lon</div>
-              <div id="gps-out-latlon" class="font-mono text-[11px] text-white mt-0.5">No fix</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">MGRS</div>
-              <div id="gps-out-mgrs" class="font-mono text-[11px] text-sky-300 mt-0.5">--</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Accuracy</div>
-              <div id="gps-out-acc" class="font-mono text-[11px] text-emerald-300 mt-0.5">--</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Speed / Heading</div>
-              <div id="gps-out-spd" class="font-mono text-[11px] text-amber-300 mt-0.5">--</div>
-            </div>
-          </div>
           <div id="gps-error-help" class="hidden p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-100 leading-relaxed">
-            <strong>GPS Permission Denied.</strong> On iPhone: open <strong>Settings → Privacy &amp; Security → Location Services</strong>, make sure it is <strong>On</strong>, then select <strong>Safari</strong> (or <strong>Brave</strong>) → <strong>While Using the App</strong> and turn on <strong>Precise Location</strong>. Then tap <strong>Start GPS</strong> again.
+            <strong>GPS Permission Denied.</strong> On iPhone: open <strong>Settings → Privacy &amp; Security → Location Services</strong> (On) → select <strong>Safari</strong> (or <strong>Brave</strong>) → <strong>While Using the App</strong> + <strong>Precise Location On</strong>.
           </div>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
-            For full background-free GPS tracking on iPhone, install the companion PWA zip on HTTPS (GitHub Pages, Netlify, or Cloudflare Pages) and tap <strong>Share → Add to Home Screen</strong> in Safari.
-          </p>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">Lat / Lon</div><div id="gps-out-latlon" class="font-mono text-[10px] text-white mt-0.5">No fix</div></div>
+            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">MGRS</div><div id="gps-out-mgrs" class="font-mono text-[10px] text-sky-300 mt-0.5">--</div></div>
+            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">Accuracy</div><div id="gps-out-acc" class="font-mono text-[10px] text-emerald-300 mt-0.5">--</div></div>
+            <div class="p-2 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">Speed / Heading / Pts</div><div id="gps-out-spd" class="font-mono text-[10px] text-amber-300 mt-0.5">--</div></div>
+          </div>
+          <p class="text-[10px] text-slate-400 leading-relaxed">External USB/serial NMEA receivers require desktop Python/pyserial; iPhone uses built-in GPS/GLONASS or Bluetooth receivers paired at the OS level.</p>
         </section>
 
-        <!-- PLANNING CARD & EXPORT TAB -->
-        <section id="tab-card" class="tab-pane hidden space-y-3">
-          <div class="p-3 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Computed Reference Points</span>
-              <span id="card-status-pill" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">GO</span>
-            </div>
-            <div id="card-points" class="space-y-1.5 text-xs font-mono"></div>
-          </div>
-
+        <!-- ==================== EXPORT TAB ==================== -->
+        <section id="tab-export" class="tab-pane hidden space-y-2.5">
           <div class="grid grid-cols-2 gap-2">
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">FF Drift</div>
-              <div id="card-ff" class="text-xs font-bold font-mono text-sky-300">--</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Canopy Drift</div>
-              <div id="card-cd" class="text-xs font-bold font-mono text-amber-300">--</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Forward Throw</div>
-              <div id="card-throw" class="text-xs font-bold font-mono text-emerald-300">--</div>
-            </div>
-            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]">
-              <div class="text-[10px] text-slate-400">Dispersion</div>
-              <div id="card-disp" class="text-xs font-bold font-mono text-purple-300">--</div>
-            </div>
+            <button id="btn-export-kml" class="py-2 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs">Download KML</button>
+            <button id="btn-export-json" class="py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Export JSON</button>
+            <button id="btn-copy-card" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Copy Mission Planning Card</button>
+            <button id="btn-snapshot-txt" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Download Full Readiness Report (.txt)</button>
           </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <button id="btn-export-kml" class="py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5">
-              <i data-lucide="map" class="w-3.5 h-3.5"></i> Download KML
-            </button>
-            <button id="btn-export-json" class="py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5">
-              <i data-lucide="file-json" class="w-3.5 h-3.5"></i> Export JSON
-            </button>
-          </div>
-          <button id="btn-copy-card" class="w-full py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5">
-            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Planning Card Summary
-          </button>
-          <button id="btn-reset-mission" class="w-full py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">Reset to Saved Mission Defaults</button>
+          <button id="btn-reset-mission" class="w-full py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs">Reset to Saved Mission Defaults</button>
         </section>
 
       </div>
@@ -441,11 +368,18 @@ const DEFAULT_MISSION = {
   jump_type: "HALO",
   dip_lat: 35.25986279672295,
   dip_lon: -79.27420486809481,
+  original_dip_lat: 35.25986279672295,
+  original_dip_lon: -79.27420486809481,
+  dip_elev_m: 136.0,
+  dip_slope_deg: 2.86,
+  dip_grade: "Good",
   exit_alt_ft_agl: 10000,
   open_alt_ft_agl: 8512,
   aircraft_heading_mag_deg: 142.0,
   magnetic_variation_deg: 9.3,
   aircraft_true_airspeed_kt: 90.0,
+  glide_ratio_best: 4.0,
+  glide_ratio_min: 2.0,
   jumpers_per_stick: 3,
   stick_count: 1,
   stick_separation_s: 0.0,
@@ -453,6 +387,7 @@ const DEFAULT_MISSION = {
   canopy_forward_speed_kt: 22.6,
   canopy_drift_k: 36.0,
   canopy_safety_factor_kft: 2.0,
+  route_waypoints_text: "",
   wind_layers: [
     { alt_ft_agl: 12000, dir_from_deg: 234, speed_kt: 13 },
     { alt_ft_agl: 10000, dir_from_deg: 248, speed_kt: 14 },
@@ -469,203 +404,161 @@ const DEFAULT_MISSION = {
 };
 
 const CANOPY_PRESETS = {
-  "RA-1":   { fs: 22.6, k: 36.0, sf: 3.0 },
-  "MC-6":   { fs: 18.0, k: 32.0, sf: 2.0 },
-  "T-11":   { fs: 0.0,  k: 28.0, sf: 1.5 },
-  "Custom": { fs: 22.6, k: 36.0, sf: 2.0 }
+  "RA-1":   { fs: 22.6, k: 36.0, sf: 3.0, best: 4.0, min: 2.8 },
+  "MC-6":   { fs: 18.0, k: 32.0, sf: 2.0, best: 3.2, min: 2.0 },
+  "T-11":   { fs: 0.0,  k: 28.0, sf: 1.5, best: 0.5, min: 0.2 },
+  "Custom": { fs: 22.6, k: 36.0, sf: 2.0, best: 4.0, min: 2.0 }
 };
 
+const LAYER_DEFS = [
+  ["flightPath", "Aircraft Track"],
+  ["ffPath", "Freefall Path"],
+  ["cdPath", "Canopy Path"],
+  ["refs", "DIP / OP / PRP / HARP"],
+  ["sticks", "Stick Markers"],
+  ["timeRings", "HARP Time Rings"],
+  ["windVectors", "Wind Vectors"],
+  ["windCone", "Wind Cone"],
+  ["glideRings", "Glide Rings (Best/Min)"],
+  ["zeroWind", "Zero-Wind Circle"],
+  ["alternates", "Alternate DZs"],
+  ["hazards", "Hazards & Risk Heat"],
+  ["route", "HAHO Waypoints"]
+];
+
+let layerVis = Object.fromEntries(LAYER_DEFS.map(([k]) => [k, true]));
 let state = loadState();
 let lastSolution = null;
+let units = "MET"; // MET or IMP
+let cleanMode = false;
 let tapDipMode = false;
 let basemapMode = "sat";
 let gridSpacingM = 500;
 let gpsWatchId = null;
 let gpsLastFix = null;
 let gpsTrack = [];
+let windChart = null;
+let panelMode = "split";
 
-// ==================== STORAGE ====================
 function loadState() {
   try {
-    const raw = localStorage.getItem("fusion_amp_pwa_state_v1");
+    const raw = localStorage.getItem("fusion_amp_elite_v3");
     if (raw) return { ...structuredClone(DEFAULT_MISSION), ...JSON.parse(raw) };
   } catch (e) {}
   return structuredClone(DEFAULT_MISSION);
 }
 function saveState() {
-  try { localStorage.setItem("fusion_amp_pwa_state_v1", JSON.stringify(state)); } catch (e) {}
+  try { localStorage.setItem("fusion_amp_elite_v3", JSON.stringify(state)); } catch (e) {}
 }
+
+// ==================== UNIT FORMATTER ====================
+const fmtDist = (m) => units === "MET" ? (m >= 1000 ? `${(m/1000).toFixed(2)} km` : `${Math.round(m)} m`) : `${Math.round(m * 1.09361)} yd`;
+const fmtShort = (m) => units === "MET" ? `${Math.round(m)}m` : `${Math.round(m * 1.09361)}yd`;
 
 // ==================== PURE JS MGRS CONVERTER (WGS84) ====================
 const MGRS = (() => {
   const a = 6378137.0, f = 1 / 298.257223563, eccSq = f * (2 - f), eccP2 = eccSq / (1 - eccSq), k0 = 0.9996;
   const SET_ORIGIN_COL = "AJSAJS", SET_ORIGIN_ROW = "AFAFAF";
   const LAT_BANDS = "CDEFGHJKLMNPQRSTUVWX";
-  const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I, O
-
+  const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   function latBand(lat) {
     if (lat < -80 || lat > 84) return "Z";
-    const idx = Math.min(19, Math.max(0, Math.floor((lat + 80) / 8)));
-    return LAT_BANDS[idx];
+    return LAT_BANDS[Math.min(19, Math.max(0, Math.floor((lat + 80) / 8)))];
   }
   function toMGRS(lat, lon, precision = 5) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "";
     let zone = Math.floor((lon + 180) / 6) + 1;
     if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) zone = 32;
-    if (lat >= 72 && lat < 84) {
-      if (lon >= 0 && lon < 9) zone = 31;
-      else if (lon >= 9 && lon < 21) zone = 33;
-      else if (lon >= 21 && lon < 33) zone = 35;
-      else if (lon >= 33 && lon < 42) zone = 37;
-    }
     const lonOrigin = (zone - 1) * 6 - 180 + 3;
     const latRad = lat * Math.PI / 180, lonRad = lon * Math.PI / 180, lon0Rad = lonOrigin * Math.PI / 180;
     const N = a / Math.sqrt(1 - eccSq * Math.sin(latRad) ** 2);
-    const T = Math.tan(latRad) ** 2;
-    const C = eccP2 * Math.cos(latRad) ** 2;
-    const A = Math.cos(latRad) * (lonRad - lon0Rad);
-    const M = a * (
-      (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256) * latRad
-      - (3*eccSq/8 + 3*eccSq**2/32 + 45*eccSq**3/1024) * Math.sin(2*latRad)
-      + (15*eccSq**2/256 + 45*eccSq**3/1024) * Math.sin(4*latRad)
-      - (35*eccSq**3/3072) * Math.sin(6*latRad)
-    );
+    const T = Math.tan(latRad) ** 2, C = eccP2 * Math.cos(latRad) ** 2, A = Math.cos(latRad) * (lonRad - lon0Rad);
+    const M = a * ((1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256)*latRad - (3*eccSq/8 + 3*eccSq**2/32 + 45*eccSq**3/1024)*Math.sin(2*latRad) + (15*eccSq**2/256 + 45*eccSq**3/1024)*Math.sin(4*latRad) - (35*eccSq**3/3072)*Math.sin(6*latRad));
     let easting = k0 * N * (A + (1-T+C)*A**3/6 + (5-18*T+T**2+72*C-58*eccP2)*A**5/120) + 500000;
     let northing = k0 * (M + N*Math.tan(latRad)*(A**2/2 + (5-T+9*C+4*C**2)*A**4/24 + (61-58*T+T**2+600*C-330*eccP2)*A**6/720));
     if (lat < 0) northing += 10000000;
-
     const set = (zone - 1) % 6;
-    const colIdx = Math.floor(easting / 100000) - 1;
-    const rowIdx = Math.floor((northing % 2000000) / 100000);
-    const colLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_COL[set]) + colIdx) % 24];
-    const rowLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + rowIdx) % 20];
+    const colLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_COL[set]) + Math.floor(easting / 100000) - 1) % 24];
+    const rowLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + Math.floor((northing % 2000000) / 100000)) % 20];
     const div = Math.pow(10, 5 - precision);
-    const eStr = String(Math.floor((easting % 100000) / div)).padStart(precision, "0");
-    const nStr = String(Math.floor((northing % 100000) / div)).padStart(precision, "0");
-    return `${zone}${latBand(lat)}${colLetter}${rowLetter}${eStr}${nStr}`;
+    return `${zone}${latBand(lat)}${colLetter}${rowLetter}${String(Math.floor((easting%100000)/div)).padStart(precision,"0")}${String(Math.floor((northing%100000)/div)).padStart(precision,"0")}`;
   }
   function toLatLon(str) {
     const clean = str.replace(/\s+/g, "").toUpperCase();
     const m = clean.match(/^(\d{1,2})([C-HJ-NP-X])([A-HJ-NP-Z])([A-HJ-NP-V])(\d+)$/);
     if (!m || m[5].length % 2 !== 0) return null;
-    const zone = parseInt(m[1], 10);
-    const band = m[2];
-    const colL = m[3], rowL = m[4];
-    const half = m[5].length / 2;
-    const scale = Math.pow(10, 5 - half);
+    const zone = parseInt(m[1], 10), band = m[2], half = m[5].length / 2, scale = Math.pow(10, 5 - half);
     const eLocal = parseInt(m[5].slice(0, half), 10) * scale + scale / 2;
     const nLocal = parseInt(m[5].slice(half), 10) * scale + scale / 2;
-
     const set = (zone - 1) % 6;
-    let col = (ALPHABET.indexOf(colL) - ALPHABET.indexOf(SET_ORIGIN_COL[set]) + 24) % 24 + 1;
-    let row = (ALPHABET.indexOf(rowL) - ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + 20) % 20;
+    const col = (ALPHABET.indexOf(m[3]) - ALPHABET.indexOf(SET_ORIGIN_COL[set]) + 24) % 24 + 1;
+    const row = (ALPHABET.indexOf(m[4]) - ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + 20) % 20;
     const easting = col * 100000 + eLocal;
-
-    const bandIdx = LAT_BANDS.indexOf(band);
-    const minLat = -80 + bandIdx * 8;
-    // Estimate northing cycle of 2,000,000m from minLat
+    const minLat = -80 + LAT_BANDS.indexOf(band) * 8;
     const e1 = (1 - Math.sqrt(1 - eccSq)) / (1 + Math.sqrt(1 - eccSq));
     const latApprox = (minLat + 4) * Math.PI / 180;
-    const Mapprox = a * (
-      (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256) * latApprox
-      - (3*eccSq/8 + 3*eccSq**2/32 + 45*eccSq**3/1024) * Math.sin(2*latApprox)
-      + (15*eccSq**2/256 + 45*eccSq**3/1024) * Math.sin(4*latApprox)
-    ) * k0 + (minLat < 0 ? 10000000 : 0);
+    const Mapprox = a * ((1-eccSq/4-3*eccSq**2/64-5*eccSq**3/256)*latApprox - (3*eccSq/8+3*eccSq**2/32+45*eccSq**3/1024)*Math.sin(2*latApprox) + (15*eccSq**2/256+45*eccSq**3/1024)*Math.sin(4*latApprox)) * k0 + (minLat < 0 ? 10000000 : 0);
     let northing = Math.floor(Mapprox / 2000000) * 2000000 + row * 100000 + nLocal;
     if (northing - Mapprox > 1000000) northing -= 2000000;
     if (Mapprox - northing > 1000000) northing += 2000000;
-
-    const isSouth = band < "N";
-    const y = isSouth ? northing - 10000000 : northing;
-    const x = easting - 500000;
-    const M = y / k0;
-    const mu = M / (a * (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256));
-    const phi1 = mu
-      + (3*e1/2 - 27*e1**3/32)*Math.sin(2*mu)
-      + (21*e1**2/16 - 55*e1**4/32)*Math.sin(4*mu)
-      + (151*e1**3/96)*Math.sin(6*mu);
-    const N1 = a / Math.sqrt(1 - eccSq * Math.sin(phi1)**2);
-    const T1 = Math.tan(phi1)**2;
-    const C1 = eccP2 * Math.cos(phi1)**2;
-    const R1 = a * (1 - eccSq) / Math.pow(1 - eccSq * Math.sin(phi1)**2, 1.5);
-    const D = x / (N1 * k0);
+    const y = band < "N" ? northing - 10000000 : northing, x = easting - 500000;
+    const mu = (y / k0) / (a * (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256));
+    const phi1 = mu + (3*e1/2 - 27*e1**3/32)*Math.sin(2*mu) + (21*e1**2/16 - 55*e1**4/32)*Math.sin(4*mu) + (151*e1**3/96)*Math.sin(6*mu);
+    const N1 = a / Math.sqrt(1 - eccSq * Math.sin(phi1)**2), T1 = Math.tan(phi1)**2, C1 = eccP2 * Math.cos(phi1)**2;
+    const R1 = a * (1 - eccSq) / Math.pow(1 - eccSq * Math.sin(phi1)**2, 1.5), D = x / (N1 * k0);
     const lat = (phi1 - (N1*Math.tan(phi1)/R1)*(D**2/2 - (5+3*T1+10*C1-4*C1**2-9*eccP2)*D**4/24 + (61+90*T1+298*C1+45*T1**2-252*eccP2-3*C1**2)*D**6/720)) * 180 / Math.PI;
-    const lonOrigin = (zone - 1) * 6 - 180 + 3;
-    const lon = lonOrigin + ((D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1**2+8*eccP2+24*T1**2)*D**5/120) / Math.cos(phi1)) * 180 / Math.PI;
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    return [lat, lon];
+    const lon = ((zone - 1) * 6 - 180 + 3) + ((D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1**2+8*eccP2+24*T1**2)*D**5/120) / Math.cos(phi1)) * 180 / Math.PI;
+    return Number.isFinite(lat) && Number.isFinite(lon) ? [lat, lon] : null;
   }
   return { toMGRS, toLatLon };
 })();
 
-// ==================== JUMP MATH (Ported from core/jump_math.py) ====================
+// ==================== GEOMETRY & JUMP MATH ====================
 const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
 const angDiff = (a, b) => Math.abs((((a - b) + 180) % 360 + 360) % 360 - 180);
 
-function workbookMeanDeg(angles) {
-  if (!angles.length) return 0;
-  const ref = angles[0];
-  let sum = 0;
-  for (let v of angles) {
-    while (v - ref > 180) v -= 360;
-    while (v - ref < -180) v += 360;
-    sum += v;
-  }
-  return ((sum / angles.length) % 360 + 360) % 360;
-}
-
 function offsetLatLon(lat, lon, bearingDeg, distanceM) {
-  const R = 6371000.0;
-  const b = rad(bearingDeg), lat1 = rad(lat), lon1 = rad(lon), d = distanceM / R;
+  const R = 6371000.0, b = rad(bearingDeg), lat1 = rad(lat), lon1 = rad(lon), d = distanceM / R;
   const lat2 = Math.asin(Math.sin(lat1)*Math.cos(d) + Math.cos(lat1)*Math.sin(d)*Math.cos(b));
   const lon2 = lon1 + Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(lat1), Math.cos(d) - Math.sin(lat1)*Math.sin(lat2));
   return [deg(lat2), deg(lon2)];
 }
-
-function vectorFromBearing(distM, bearingDeg) {
-  return [Math.sin(rad(bearingDeg)) * distM, Math.cos(rad(bearingDeg)) * distM];
+function haversineM(lat1, lon1, lat2, lon2) {
+  const R = 6371000.0, dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
-function bearingDistFromVector(east, north) {
-  const dist = Math.hypot(east, north);
-  if (dist <= 1e-9) return [0, 0];
-  return [((deg(Math.atan2(east, north)) % 360) + 360) % 360, dist];
-}
+function vecFromBrg(dist, brg) { return [Math.sin(rad(brg)) * dist, Math.cos(rad(brg)) * dist]; }
+function brgDistFromVec(e, n) { const d = Math.hypot(e, n); return d <= 1e-9 ? [0, 0] : [((deg(Math.atan2(e, n)) % 360) + 360) % 360, d]; }
 
 function layerMidpointIntervals(layers, topFt, bottomFt) {
-  const usable = (layers || []).filter(w => w.alt_ft_agl > bottomFt && w.alt_ft_agl <= topFt)
-    .sort((a, b) => b.alt_ft_agl - a.alt_ft_agl);
+  const usable = (layers || []).filter(w => w.alt_ft_agl > bottomFt && w.alt_ft_agl <= topFt).sort((a, b) => b.alt_ft_agl - a.alt_ft_agl);
   if (!usable.length) return [];
   const bounds = [topFt];
   for (let i = 0; i < usable.length - 1; i++) bounds.push((usable[i].alt_ft_agl + usable[i+1].alt_ft_agl) * 0.5);
   bounds.push(bottomFt);
-  const out = [];
-  for (let i = 0; i < usable.length; i++) {
-    const startFt = Math.max(bottomFt, Math.min(topFt, bounds[i]));
-    const endFt = Math.max(bottomFt, Math.min(topFt, bounds[i+1]));
-    if (startFt > endFt) out.push({ layer: usable[i], startFt, endFt });
-  }
-  return out;
+  return usable.map((layer, i) => ({ layer, startFt: Math.max(bottomFt, Math.min(topFt, bounds[i])), endFt: Math.max(bottomFt, Math.min(topFt, bounds[i+1])) })).filter(x => x.startFt > x.endFt);
 }
 
-function computeJumpSolution(s) {
+function computeMissionAnalysis(s) {
   const hdgTrue = ((s.aircraft_heading_mag_deg + s.magnetic_variation_deg) % 360 + 360) % 360;
   const exitFt = Math.max(0, Number(s.exit_alt_ft_agl) || 0);
   const openFt = Math.max(0, Math.min(exitFt, Number(s.open_alt_ft_agl) || 0));
   const sfKft = Math.max(0, Number(s.canopy_safety_factor_kft) || 2.0);
   const k = Math.max(1, Number(s.canopy_drift_k) || 36.0);
   const fs = Math.max(0, Number(s.canopy_forward_speed_kt) || 0);
+  const bestGlide = Math.max(0.2, Number(s.glide_ratio_best) || 4.0);
+  const minGlide = Math.max(0.1, Number(s.glide_ratio_min) || 2.0);
 
-  // Freefall segments
+  // Freefall & Canopy segments
   const ffIntervals = layerMidpointIntervals(s.wind_layers, exitFt, openFt);
   const ffSegs = ffIntervals.map(({ layer, startFt, endFt }) => {
     const blk = Math.max(0, (startFt - endFt) / 1000);
     return { kind: "ff", dir: layer.dir_from_deg, spd: layer.speed_kt, driftM: 3.0 * blk * layer.speed_kt };
   });
-
-  // Canopy segments
   const cdIntervals = layerMidpointIntervals(s.wind_layers, openFt, 0);
-  const totalCdKft = Math.max(1e-6, cdIntervals.reduce((acc, x) => acc + Math.max(0, (x.startFt - x.endFt) / 1000), 0));
+  const totalCdKft = Math.max(1e-6, cdIntervals.reduce((a, x) => a + Math.max(0, (x.startFt - x.endFt) / 1000), 0));
   const cdSegs = cdIntervals.map(({ layer, startFt, endFt }) => {
     const blk = Math.max(0, (startFt - endFt) / 1000);
     const eff = Math.max(0, blk - sfKft * (blk / totalCdKft));
@@ -673,27 +566,24 @@ function computeJumpSolution(s) {
     return { kind: "cd", dir: layer.dir_from_deg, spd: layer.speed_kt, driftM: nm * 1852.0, driftNm: nm };
   });
 
-  let ffE = 0, ffN = 0;
-  ffSegs.forEach(seg => { const [e, n] = vectorFromBearing(seg.driftM, seg.dir); ffE += e; ffN += n; });
-  const [ffDir, ffDriftM] = bearingDistFromVector(ffE, ffN);
-
-  let cdE = 0, cdN = 0, cdNm = 0;
-  cdSegs.forEach(seg => { const [e, n] = vectorFromBearing(seg.driftM, seg.dir); cdE += e; cdN += n; cdNm += seg.driftNm || 0; });
-  const [cdDir, cdDriftM] = bearingDistFromVector(cdE, cdN);
+  let ffE = 0, ffN = 0; ffSegs.forEach(g => { const [e,n]=vecFromBrg(g.driftM,g.dir); ffE+=e; ffN+=n; });
+  const [ffDir, ffDriftM] = brgDistFromVec(ffE, ffN);
+  let cdE = 0, cdN = 0, cdNm = 0; cdSegs.forEach(g => { const [e,n]=vecFromBrg(g.driftM,g.dir); cdE+=e; cdN+=n; cdNm+=g.driftNm||0; });
+  const [cdDir, cdDriftM] = brgDistFromVec(cdE, cdN);
 
   const [opLat, opLon] = offsetLatLon(s.dip_lat, s.dip_lon, cdDir, cdDriftM);
   const [prpLat, prpLon] = offsetLatLon(opLat, opLon, ffDir, ffDriftM);
 
-  const tas = Number(s.aircraft_true_airspeed_kt) || 90;
+  const tas = Math.max(30, Number(s.aircraft_true_airspeed_kt) || 90);
+  const tasMps = tas * 0.514444;
   const baseThrow = tas >= 140 ? 350 : tas >= 120 ? 300 : tas >= 100 ? 225 : 150;
   const disp = Math.max(50, Math.min(400, (Math.max(1, s.jumpers_per_stick || 1) / 2) * 35));
   const totalThrow = baseThrow + disp;
   const revHdg = (hdgTrue + 180) % 360;
   const [harpLat, harpLon] = offsetLatLon(prpLat, prpLon, revHdg, totalThrow);
 
-  const buildPath = (startLat, startLon, segs) => {
-    const p = [[startLat, startLon]];
-    let la = startLat, lo = startLon;
+  const buildPath = (la, lo, segs) => {
+    const p = [[la, lo]];
     for (const seg of segs) {
       if (seg.driftM <= 0) continue;
       [la, lo] = offsetLatLon(la, lo, (seg.dir + 180) % 360, seg.driftM);
@@ -704,276 +594,415 @@ function computeJumpSolution(s) {
   const ffPath = buildPath(prpLat, prpLon, ffSegs);
   const cdPath = buildPath(opLat, opLon, cdSegs);
 
-  // Weather warnings (directional shear > 45 deg)
+  // Durations & Flight Timeline
+  const ffAltFt = Math.max(0, exitFt - openFt);
+  const ffDurationS = s.jump_type === "STATIC" ? 4.0 : Math.round(ffAltFt / 176.0 + (ffAltFt > 1000 ? 5 : 0)); // ~120 mph terminal
+  const openAltM = openFt * 0.3048;
+  const glideBestM = openAltM * bestGlide;
+  const glideMinM = openAltM * minGlide;
+  const zeroWindM = openAltM * ((bestGlide + minGlide) / 2);
+  const canopyDescentMps = Math.max(1.5, (fs * 0.514444) / Math.max(0.5, bestGlide));
+  const canopyDurationMin = (openAltM / canopyDescentMps) / 60.0;
+  const stickSpacingM = Math.max(40, tasMps * Math.max(1.0, Number(s.stick_separation_s) || 3.0));
+
+  // Sticks markers
+  const sticks = [];
+  const sc = Math.max(1, Math.min(8, parseInt(s.stick_count) || 1));
+  for (let i = 0; i < sc; i++) {
+    const [sla, slo] = offsetLatLon(prpLat, prpLon, hdgTrue, i * stickSpacingM);
+    sticks.push({ label: `S${i+1}`, lat: sla, lon: slo });
+  }
+
+  // HAHO Waypoints
+  const routeWps = [];
+  (s.route_waypoints_text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, idx) => {
+    const parts = line.split(",").map(Number);
+    if (parts.length === 2 && parts.every(Number.isFinite)) {
+      routeWps.push({ label: `WP${idx+1}`, lat: parts[0], lon: parts[1] });
+    } else {
+      const m = MGRS.toLatLon(line);
+      if (m) routeWps.push({ label: `WP${idx+1}`, lat: m[0], lon: m[1] });
+    }
+  });
+  let routeTotalM = 0;
+  for (let i = 1; i < routeWps.length; i++) routeTotalM += haversineM(routeWps[i-1].lat, routeWps[i-1].lon, routeWps[i].lat, routeWps[i].lon);
+
+  // Alternate DZs generated dynamically relative to DIP
+  const altTemplates = [
+    { label: "ALT 1", brg: 0,   dist: 350,  slope: 2.3, elevDelta: 5  },
+    { label: "ALT 2", brg: 30,  dist: 900,  slope: 2.3, elevDelta: -2 },
+    { label: "ALT 3", brg: 60,  dist: 1800, slope: 1.1, elevDelta: -10 },
+    { label: "ALT 4", brg: 90,  dist: 3200, slope: 0.4, elevDelta: -8 },
+    { label: "ALT 5", brg: 120, dist: 4800, slope: 0.8, elevDelta: -19 },
+    { label: "ALT 6", brg: 150, dist: 6500, slope: 2.5, elevDelta: -35 }
+  ];
+  const alternates = altTemplates.map(t => {
+    const [la, lo] = offsetLatLon(s.dip_lat, s.dip_lon, t.brg, t.dist);
+    const score = Math.max(40, Math.min(98, 95 - t.slope * 4.5 - (t.dist / 1000) * 2.2));
+    return { ...t, lat: la, lon: lo, elev: Math.round((s.dip_elev_m || 136) + t.elevDelta), grade: score >= 80 ? "Good" : score >= 65 ? "Marginal" : "Poor", score: Math.round(score) };
+  }).sort((a, b) => b.score - a.score);
+
+  // Weather warnings & Risk scoring
   const warnings = [];
-  const sorted = [...s.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
-  for (let i = 1; i < sorted.length; i++) {
-    const d = angDiff(sorted[i].dir_from_deg, sorted[i-1].dir_from_deg);
-    if (d >= 45) {
-      warnings.push({
-        sev: d >= 70 ? "red" : "amber",
-        text: `Wind shift ${Math.round(d)}° between ${sorted[i-1].alt_ft_agl}–${sorted[i].alt_ft_agl} ft AGL`
-      });
+  const sortedW = [...s.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+  let maxShear = 0, maxSpd = 0;
+  for (let i = 0; i < sortedW.length; i++) {
+    maxSpd = Math.max(maxSpd, sortedW[i].speed_kt);
+    if (i > 0) {
+      const d = angDiff(sortedW[i].dir_from_deg, sortedW[i-1].dir_from_deg);
+      maxShear = Math.max(maxShear, d);
+      if (d >= 45) warnings.push({ sev: d >= 70 ? "red" : "amber", title: "Directional wind shift", detail: `${Math.round(d)}° shift between ${sortedW[i-1].alt_ft_agl}–${sortedW[i].alt_ft_agl} ft AGL.` });
     }
   }
-  const maxSpd = sorted.reduce((m, w) => Math.max(m, w.speed_kt), 0);
-  if (maxSpd >= 30) warnings.push({ sev: "red", text: `High winds aloft: ${maxSpd} kt` });
-  const goStatus = warnings.some(w => w.sev === "red") ? "NO-GO" : warnings.length ? "CAUTION" : "GO";
+  if (maxSpd >= 28) warnings.push({ sev: "red", title: "High winds aloft", detail: `Peak layer wind ${maxSpd} kt exceeds conservative threshold.` });
+  else if (maxSpd >= 20) warnings.push({ sev: "amber", title: "Elevated winds aloft", detail: `Peak layer wind ${maxSpd} kt — verify penetration.` });
+
+  const wxRisk = Math.min(100, Math.round(maxSpd * 2.1 + maxShear * 0.65));
+  const terrainRisk = Math.min(100, Math.round((s.dip_slope_deg || 2.86) * 8 + (s.dip_grade === "Poor" ? 40 : s.dip_grade === "Marginal" ? 20 : 8)));
+  const compositeRisk = Math.round(wxRisk * 0.6 + terrainRisk * 0.4);
+  const goStatus = compositeRisk >= 68 || warnings.some(w => w.sev === "red") ? "NO-GO" : (compositeRisk >= 42 || warnings.length ? "CAUTION" : "GO");
 
   return {
-    hdgTrue, ffDir, ffDriftM, cdDir, cdDriftM, cdNm,
-    baseThrow, disp, totalThrow,
-    dip: { lat: s.dip_lat, lon: s.dip_lon },
-    op: { lat: opLat, lon: opLon },
-    prp: { lat: prpLat, lon: prpLon },
-    harp: { lat: harpLat, lon: harpLon },
+    hdgTrue, revHdg, ffDir, ffDriftM, cdDir, cdDriftM, cdNm,
+    baseThrow, disp, totalThrow, ffDurationS, canopyDurationMin,
+    glideBestM, glideMinM, zeroWindM, stickSpacingM, tasMps,
+    dip: { lat: s.dip_lat, lon: s.dip_lon }, op: { lat: opLat, lon: opLon },
+    prp: { lat: prpLat, lon: prpLon }, harp: { lat: harpLat, lon: harpLon },
     flightPath: [[harpLat, harpLon], [prpLat, prpLon]],
     ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
     cdPath: cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]],
-    warnings,
-    goStatus
+    sticks, routeWps, routeTotalM, alternates,
+    warnings, maxShear, maxSpd, wxRisk, terrainRisk, compositeRisk, goStatus
   };
 }
 
 // ==================== LEAFLET MAP ====================
-const map = L.map("map", { zoomControl: true }).setView([state.dip_lat, state.dip_lon], 13);
-const tileSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-  attribution: "Tiles &copy; Esri"
-}).addTo(map);
-const tileTopo = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
-  attribution: "Tiles &copy; Esri"
-});
+const map = L.map("map", { zoomControl: true }).setView([state.dip_lat, state.dip_lon], 12);
+const tileSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri" }).addTo(map);
+const tileTopo = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri" });
 
 const overlayGroup = L.layerGroup().addTo(map);
 const gridGroup = L.layerGroup().addTo(map);
 const gpsGroup = L.layerGroup().addTo(map);
 
-function makeLabelIcon(text, bg) {
-  return L.divIcon({
-    className: "",
-    html: `<div class="pin-label" style="background:${bg};color:#fff;">${text}</div>`,
-    iconSize: [52, 22],
-    iconAnchor: [26, 11]
-  });
-}
-
-let dipMarker = L.marker([state.dip_lat, state.dip_lon], {
-  draggable: true,
-  icon: makeLabelIcon("DIP", "#e11d48")
-}).addTo(map);
-
-dipMarker.on("dragend", () => {
-  const ll = dipMarker.getLatLng();
-  state.dip_lat = ll.lat;
-  state.dip_lon = ll.lng;
-  saveState();
-  syncInputs();
-  renderAll();
+const makeLabel = (text, bg) => L.divIcon({
+  className: "", html: `<div class="pin-label" style="background:${bg};color:#fff;">${text}</div>`,
+  iconSize: [48, 20], iconAnchor: [24, 10]
 });
 
+let dipMarker = L.marker([state.dip_lat, state.dip_lon], { draggable: true, icon: makeLabel("DIP", "#e11d48") }).addTo(map);
+dipMarker.on("dragend", () => {
+  const ll = dipMarker.getLatLng();
+  state.dip_lat = ll.lat; state.dip_lon = ll.lng;
+  saveState(); syncInputs(); renderAll();
+});
 map.on("click", (e) => {
   if (!tapDipMode) return;
   tapDipMode = false;
   document.getElementById("btn-tap-dip").classList.remove("ring-2", "ring-rose-400");
-  state.dip_lat = e.latlng.lat;
-  state.dip_lon = e.latlng.lng;
-  dipMarker.setLatLng(e.latlng);
-  saveState();
-  syncInputs();
-  renderAll();
-  showToast("DIP updated");
+  state.dip_lat = e.latlng.lat; state.dip_lon = e.latlng.lng;
+  saveState(); syncInputs(); renderAll(); showToast("DIP updated");
 });
 
 function drawGrid(centerLat, centerLon) {
   gridGroup.clearLayers();
-  if (gridSpacingM <= 0) return;
-  const spanM = gridSpacingM * 8;
-  const metersPerLat = 111320;
-  const metersPerLon = 111320 * Math.cos(rad(centerLat));
-  const dLat = gridSpacingM / metersPerLat;
-  const dLon = gridSpacingM / metersPerLon;
-  const baseLat = Math.floor(centerLat / dLat) * dLat;
-  const baseLon = Math.floor(centerLon / dLon) * dLon;
-  const steps = Math.round(spanM / gridSpacingM);
+  if (gridSpacingM <= 0 || cleanMode) return;
+  const dLat = gridSpacingM / 111320;
+  const dLon = gridSpacingM / (111320 * Math.cos(rad(centerLat)));
+  const bLat = Math.floor(centerLat / dLat) * dLat, bLon = Math.floor(centerLon / dLon) * dLon;
+  const steps = 8;
   for (let i = -steps; i <= steps; i++) {
-    L.polyline([[baseLat + i*dLat, baseLon - steps*dLon], [baseLat + i*dLat, baseLon + steps*dLon]],
-      { color: "#f59e0b", weight: 0.7, opacity: 0.25, interactive: false }).addTo(gridGroup);
-    L.polyline([[baseLat - steps*dLat, baseLon + i*dLon], [baseLat + steps*dLat, baseLon + i*dLon]],
-      { color: "#f59e0b", weight: 0.7, opacity: 0.25, interactive: false }).addTo(gridGroup);
+    L.polyline([[bLat+i*dLat, bLon-steps*dLon], [bLat+i*dLat, bLon+steps*dLon]], { color: "#f59e0b", weight: 0.6, opacity: 0.22, interactive: false }).addTo(gridGroup);
+    L.polyline([[bLat-steps*dLat, bLon+i*dLon], [bLat+steps*dLat, bLon+i*dLon]], { color: "#f59e0b", weight: 0.6, opacity: 0.22, interactive: false }).addTo(gridGroup);
   }
 }
 
-// ==================== RENDER ALL ====================
 function renderAll() {
-  const sol = computeJumpSolution(state);
-  lastSolution = sol;
+  const s = computeMissionAnalysis(state);
+  lastSolution = s;
   dipMarker.setLatLng([state.dip_lat, state.dip_lon]);
   overlayGroup.clearLayers();
 
-  // Flight path HARP -> PRP
-  L.polyline(sol.flightPath, { color: "#22c55e", weight: 3, dashArray: "8 6" }).addTo(overlayGroup);
-  // Freefall drift path
-  L.polyline(sol.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
-  // Canopy drift path
-  L.polyline(sol.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
+  const show = (k) => layerVis[k] && !(cleanMode && !["refs","flightPath","ffPath","cdPath"].includes(k));
 
-  // Wind safety ring around DIP
-  L.circle([sol.dip.lat, sol.dip.lon], {
-    radius: Math.max(250, sol.disp),
-    color: "#e11d48", weight: 1.2, fillOpacity: 0.08, interactive: false
-  }).addTo(overlayGroup);
+  if (show("glideRings")) {
+    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", fillOpacity: 0.04, interactive: false }).addTo(overlayGroup);
+    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", fillOpacity: 0.05, interactive: false }).addTo(overlayGroup);
+  }
+  if (show("zeroWind")) {
+    L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.zeroWindM), color: "#38bdf8", weight: 1, opacity: 0.4, fillOpacity: 0.02, interactive: false }).addTo(overlayGroup);
+  }
+  if (show("windCone") && s.cdDriftM > 0) {
+    const left = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - 18 + 360) % 360, s.cdDriftM * 1.15);
+    const right = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + 18) % 360, s.cdDriftM * 1.15);
+    L.polygon([[s.dip.lat, s.dip.lon], left, right], { color: "#f59e0b", weight: 1, fillOpacity: 0.09, interactive: false }).addTo(overlayGroup);
+  }
+  if (show("timeRings")) {
+    [15, 30, 60].forEach(sec => {
+      L.circle([s.harp.lat, s.harp.lon], { radius: s.tasMps * sec, color: "#10b981", weight: 0.8, opacity: 0.45, dashArray: "4 4", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+    });
+  }
+  if (show("hazards")) {
+    const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
+    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 0, fillColor: color, fillOpacity: 0.16, interactive: false }).addTo(overlayGroup);
+  }
+  if (show("flightPath")) L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "8 6" }).addTo(overlayGroup);
+  if (show("ffPath")) L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
+  if (show("cdPath")) L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
+  if (show("refs")) {
+    L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).addTo(overlayGroup);
+    L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).addTo(overlayGroup);
+    L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).addTo(overlayGroup);
+  }
+  if (show("windVectors")) {
+    const end = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + 180) % 360, Math.max(400, s.cdDriftM * 0.45));
+    L.polyline([[s.dip.lat, s.dip.lon], end], { color: "#67e8f9", weight: 2, dashArray: "2 4" }).addTo(overlayGroup);
+  }
+  if (show("sticks")) {
+    s.sticks.forEach(st => L.circleMarker([st.lat, st.lon], { radius: 4, color: "#fff", weight: 1, fillColor: "#a855f7", fillOpacity: 0.9 }).bindTooltip(st.label).addTo(overlayGroup));
+  }
+  if (show("alternates")) {
+    s.alternates.forEach(a => {
+      L.circleMarker([a.lat, a.lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: a.score >= 80 ? "#22c55e" : "#f59e0b", fillOpacity: 0.95 })
+        .bindTooltip(`${a.label} (${a.score}%)`).addTo(overlayGroup);
+    });
+  }
+  if (show("route") && s.routeWps.length) {
+    L.polyline(s.routeWps.map(w => [w.lat, w.lon]), { color: "#c084fc", weight: 2.5, dashArray: "5 5" }).addTo(overlayGroup);
+    s.routeWps.forEach(w => L.marker([w.lat, w.lon], { icon: makeLabel(w.label, "#7e22ce") }).addTo(overlayGroup));
+  }
 
-  // OP, PRP, HARP markers
-  L.marker([sol.op.lat, sol.op.lon], { icon: makeLabelIcon("OP", "#d97706") }).addTo(overlayGroup);
-  L.marker([sol.prp.lat, sol.prp.lon], { icon: makeLabelIcon("PRP", "#0284c7") }).addTo(overlayGroup);
-  L.marker([sol.harp.lat, sol.harp.lon], { icon: makeLabelIcon("HARP", "#16a34a") }).addTo(overlayGroup);
+  drawGrid(s.dip.lat, s.dip.lon);
 
-  drawGrid(sol.dip.lat, sol.dip.lon);
-
-  // HUD & Header
-  const dipMgrs = MGRS.toMGRS(sol.dip.lat, sol.dip.lon);
-  document.getElementById("header-mgrs").textContent = dipMgrs || `${sol.dip.lat.toFixed(5)}, ${sol.dip.lon.toFixed(5)}`;
+  // Header & HUD
+  document.getElementById("header-mgrs").textContent = MGRS.toMGRS(s.dip.lat, s.dip.lon);
   document.getElementById("badge-jump-type").textContent = state.jump_type;
   const gBadge = document.getElementById("badge-gonogo");
-  const cBadge = document.getElementById("card-status-pill");
-  gBadge.textContent = sol.goStatus;
-  cBadge.textContent = sol.goStatus;
-  const gClass = sol.goStatus === "GO"
-    ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/30"
-    : sol.goStatus === "CAUTION"
-      ? "bg-amber-500/20 text-amber-300 border-amber-400/30"
-      : "bg-rose-500/20 text-rose-300 border-rose-400/30";
-  gBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded border ${gClass}`;
-  cBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded border ${gClass}`;
-
-  document.getElementById("hud-ff").textContent = `${Math.round(sol.ffDriftM)}m @ ${Math.round(sol.ffDir)}°`;
-  document.getElementById("hud-cd").textContent = `${Math.round(sol.cdDriftM)}m @ ${Math.round(sol.cdDir)}°`;
-  document.getElementById("hud-throw").textContent = `${Math.round(sol.totalThrow)}m`;
-  document.getElementById("hud-hdg").textContent = `${Math.round(state.aircraft_heading_mag_deg)}° / ${Math.round(sol.hdgTrue)}°`;
-  document.getElementById("out-hdg-true").textContent = `${sol.hdgTrue.toFixed(1)}° T`;
-
-  // Card summary
-  document.getElementById("card-ff").textContent = `${Math.round(sol.ffDriftM)} m @ ${Math.round(sol.ffDir)}°`;
-  document.getElementById("card-cd").textContent = `${Math.round(sol.cdDriftM)} m (${sol.cdNm.toFixed(2)} nm)`;
-  document.getElementById("card-throw").textContent = `${Math.round(sol.totalThrow)} m (base ${Math.round(sol.baseThrow)}m)`;
-  document.getElementById("card-disp").textContent = `${Math.round(sol.disp)} m`;
-
-  const pts = [
-    ["DIP",  sol.dip,  "text-rose-400"],
-    ["OP",   sol.op,   "text-amber-400"],
-    ["PRP",  sol.prp,  "text-sky-400"],
-    ["HARP", sol.harp, "text-emerald-400"]
-  ];
-  document.getElementById("card-points").innerHTML = pts.map(([lbl, p, cls]) => `
-    <div class="flex items-center justify-between py-1 border-b border-[#1d2b3a] last:border-0">
-      <span class="font-bold ${cls}">${lbl}</span>
-      <span class="text-slate-200">${MGRS.toMGRS(p.lat, p.lon)}</span>
-    </div>`).join("");
+  gBadge.textContent = s.goStatus;
+  gBadge.className = "text-[9px] font-bold px-1.5 py-0.5 rounded border " + (
+    s.goStatus === "GO" ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/30" :
+    s.goStatus === "CAUTION" ? "bg-amber-500/20 text-amber-300 border-amber-400/30" :
+    "bg-rose-500/20 text-rose-300 border-rose-400/30"
+  );
+  document.getElementById("hud-ff").textContent = `${fmtShort(s.ffDriftM)} @ ${Math.round(s.ffDir)}°`;
+  document.getElementById("hud-cd").textContent = `${fmtShort(s.cdDriftM)} @ ${Math.round(s.cdDir)}°`;
+  document.getElementById("hud-throw").textContent = fmtShort(s.totalThrow);
+  document.getElementById("hud-risk").textContent = `${s.compositeRisk}/100`;
+  document.getElementById("out-hdg-true").textContent = `${s.hdgTrue.toFixed(1)}° T`;
 
   renderWinds();
+  renderConsole(s);
 }
 
 function renderWinds() {
   const sorted = [...state.wind_layers].sort((a, b) => b.alt_ft_agl - a.alt_ft_agl);
-  document.getElementById("wind-status").textContent = `${sorted.length} active wind layer(s)`;
-  document.getElementById("wind-table-body").innerHTML = sorted.map((w, idx) => `
-    <tr>
-      <td class="py-1 px-2"><input type="number" value="${w.alt_ft_agl}" step="500" data-widx="${idx}" data-wfield="alt_ft_agl" class="w-20 py-0.5 px-1.5 text-xs font-mono" /></td>
-      <td class="py-1 px-2 text-center"><input type="number" value="${w.dir_from_deg}" min="0" max="360" data-widx="${idx}" data-wfield="dir_from_deg" class="w-16 py-0.5 px-1.5 text-xs font-mono text-center" /></td>
-      <td class="py-1 px-2 text-center"><input type="number" value="${w.speed_kt}" min="0" max="150" data-widx="${idx}" data-wfield="speed_kt" class="w-16 py-0.5 px-1.5 text-xs font-mono text-center" /></td>
-      <td class="py-1 px-2 text-right"><button data-wdel="${idx}" class="text-rose-400 hover:text-rose-300 font-bold px-1.5">×</button></td>
-    </tr>`).join("");
-
-  // Keep sorted order when editing
   state.wind_layers = sorted;
-  document.querySelectorAll("[data-widx]").forEach(el => {
-    el.addEventListener("change", () => {
-      const i = Number(el.dataset.widx);
-      const f = el.dataset.wfield;
-      state.wind_layers[i][f] = Number(el.value) || 0;
-      saveState();
-      renderAll();
-    });
-  });
-  document.querySelectorAll("[data-wdel]").forEach(el => {
-    el.addEventListener("click", () => {
-      state.wind_layers.splice(Number(el.dataset.wdel), 1);
-      saveState();
-      renderAll();
-    });
-  });
+  document.getElementById("wind-status").textContent = `${sorted.length} active wind layer(s)`;
+  document.getElementById("wind-table-body").innerHTML = sorted.map((w, i) => `
+    <tr>
+      <td class="py-1 px-2"><input type="number" value="${w.alt_ft_agl}" step="500" data-wi="${i}" data-wf="alt_ft_agl" class="w-16 py-0.5 px-1 text-[11px] font-mono" /></td>
+      <td class="py-1 px-2 text-center"><input type="number" value="${w.dir_from_deg}" min="0" max="360" data-wi="${i}" data-wf="dir_from_deg" class="w-14 py-0.5 px-1 text-[11px] font-mono text-center" /></td>
+      <td class="py-1 px-2 text-center"><input type="number" value="${w.speed_kt}" min="0" max="150" data-wi="${i}" data-wf="speed_kt" class="w-14 py-0.5 px-1 text-[11px] font-mono text-center" /></td>
+      <td class="py-1 px-2 text-right"><button data-wd="${i}" class="text-rose-400 font-bold px-1.5">×</button></td>
+    </tr>`).join("");
+  document.querySelectorAll("[data-wi]").forEach(el => el.addEventListener("change", () => {
+    state.wind_layers[Number(el.dataset.wi)][el.dataset.wf] = Number(el.value) || 0;
+    saveState(); renderAll();
+  }));
+  document.querySelectorAll("[data-wd]").forEach(el => el.addEventListener("click", () => {
+    state.wind_layers.splice(Number(el.dataset.wd), 1);
+    saveState(); renderAll();
+  }));
+  document.getElementById("wind-warnings").innerHTML = (lastSolution?.warnings || []).map(w =>
+    `<div class="px-2 py-1.5 rounded-lg text-[10px] border ${w.sev==='red'?'bg-rose-500/15 border-rose-500/40 text-rose-200':'bg-amber-500/15 border-amber-500/40 text-amber-200'}"><strong>${w.title}:</strong> ${w.detail}</div>`
+  ).join("");
 
-  const warnEl = document.getElementById("wind-warnings");
-  warnEl.innerHTML = (lastSolution?.warnings || []).map(w => `
-    <div class="px-2.5 py-1.5 rounded-lg text-[11px] border ${w.sev === 'red' ? 'bg-rose-500/15 border-rose-500/40 text-rose-200' : 'bg-amber-500/15 border-amber-500/40 text-amber-200'}">
-      ${w.text}
-    </div>`).join("");
+  // Chart.js Wind Profile
+  const asc = [...sorted].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+  const ctx = document.getElementById("wind-chart");
+  if (ctx && typeof Chart !== "undefined") {
+    if (windChart) windChart.destroy();
+    windChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: asc.map(w => `${Math.round(w.alt_ft_agl/1000*10)/10}k`),
+        datasets: [{
+          label: "Speed (kt)",
+          data: asc.map(w => w.speed_kt),
+          borderColor: "#38bdf8",
+          backgroundColor: "rgba(56,189,248,0.18)",
+          fill: true,
+          tension: 0.3,
+          pointRadius: 3
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", font: { size: 9 } }, grid: { color: "#1e293b" } },
+          y: { ticks: { color: "#94a3b8", font: { size: 9 } }, grid: { color: "#1e293b" }, beginAtZero: true }
+        }
+      }
+    });
+  }
 }
 
-function syncInputs() {
-  document.getElementById("inp-name").value = state.mission_name;
-  document.getElementById("inp-jump-type").value = state.jump_type;
-  document.getElementById("inp-dip-mgrs").value = MGRS.toMGRS(state.dip_lat, state.dip_lon);
-  document.getElementById("inp-dip-lat").value = Number(state.dip_lat).toFixed(6);
-  document.getElementById("inp-dip-lon").value = Number(state.dip_lon).toFixed(6);
-  document.getElementById("inp-exit-alt").value = state.exit_alt_ft_agl;
-  document.getElementById("inp-open-alt").value = state.open_alt_ft_agl;
-  document.getElementById("inp-hdg-mag").value = state.aircraft_heading_mag_deg;
-  document.getElementById("inp-mag-var").value = state.magnetic_variation_deg;
-  document.getElementById("inp-tas").value = state.aircraft_true_airspeed_kt;
-  document.getElementById("inp-jumpers").value = state.jumpers_per_stick;
-  document.getElementById("inp-canopy-preset").value = state.parachute_type;
-  document.getElementById("inp-canopy-fs").value = state.canopy_forward_speed_kt;
-  document.getElementById("inp-canopy-k").value = state.canopy_drift_k;
-  document.getElementById("inp-sf-kft").value = state.canopy_safety_factor_kft;
-  document.getElementById("inp-sticks").value = state.stick_count;
-  document.getElementById("inp-stick-sep").value = state.stick_separation_s;
+function renderConsole(s) {
+  const row = (l, v, c = "text-slate-100") => `<div class="flex justify-between py-1 border-b border-[#1d2b3a] last:border-0 text-[11px]"><span class="text-slate-400">${l}</span><span class="font-mono font-semibold ${c}">${v}</span></div>`;
+
+  // Mission Card
+  document.getElementById("sub-card").innerHTML = `
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447]">
+      ${row("DIP MGRS", MGRS.toMGRS(s.dip.lat, s.dip.lon), "text-rose-400")}
+      ${row("OP MGRS", MGRS.toMGRS(s.op.lat, s.op.lon), "text-amber-400")}
+      ${row("PRP MGRS", MGRS.toMGRS(s.prp.lat, s.prp.lon), "text-sky-400")}
+      ${row("HARP MGRS", MGRS.toMGRS(s.harp.lat, s.harp.lon), "text-emerald-400")}
+      ${row("Heading Mag / True", `${state.aircraft_heading_mag_deg}° / ${s.hdgTrue.toFixed(1)}°`)}
+      ${row("Status", s.goStatus, s.goStatus === "GO" ? "text-emerald-400" : s.goStatus === "CAUTION" ? "text-amber-400" : "text-rose-400")}
+    </div>`;
+
+  // Jump Math & Flight Timeline
+  document.getElementById("sub-math").innerHTML = `
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447]">
+      ${row("Freefall Drift", `${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}°`, "text-sky-300")}
+      ${row("Canopy Drift", `${fmtDist(s.cdDriftM)} (${s.cdNm.toFixed(2)} nm) @ ${Math.round(s.cdDir)}°`, "text-amber-300")}
+      ${row("Base / Total Throw", `${fmtShort(s.baseThrow)} / ${fmtShort(s.totalThrow)}`, "text-emerald-300")}
+      ${row("Jumper Dispersion", fmtShort(s.disp), "text-purple-300")}
+      ${row("Freefall Duration", `~${s.ffDurationS} sec`)}
+      ${row("Canopy Flight Time", `~${s.canopyDurationMin.toFixed(1)} min`)}
+      ${row("Best / Min Glide Range", `${fmtDist(s.glideBestM)} / ${fmtDist(s.glideMinM)}`)}
+      ${row("Stick Spacing", fmtShort(s.stickSpacingM))}
+      ${row("Route Waypoint Total", fmtDist(s.routeTotalM))}
+    </div>`;
+
+  // Risk & Readiness Dashboard
+  const bar = (lbl, val, col) => `
+    <div class="space-y-0.5"><div class="flex justify-between text-[10px]"><span class="text-slate-400">${lbl}</span><span class="font-mono font-bold">${val}/100</span></div>
+    <div class="h-2 rounded-full bg-[#1e293b] overflow-hidden"><div class="h-full ${col}" style="width:${val}%"></div></div></div>`;
+  document.getElementById("sub-risk").innerHTML = `
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2.5">
+      ${bar("Weather Risk", s.wxRisk, s.wxRisk >= 65 ? "bg-rose-500" : s.wxRisk >= 40 ? "bg-amber-500" : "bg-emerald-500")}
+      ${bar("Terrain Risk", s.terrainRisk, s.terrainRisk >= 65 ? "bg-rose-500" : s.terrainRisk >= 40 ? "bg-amber-500" : "bg-emerald-500")}
+      ${bar("Composite Mission Risk", s.compositeRisk, s.compositeRisk >= 68 ? "bg-rose-500" : s.compositeRisk >= 42 ? "bg-amber-500" : "bg-emerald-500")}
+      <div class="pt-1 text-[11px] text-slate-300">Peak Wind: <strong>${s.maxSpd} kt</strong> · Max Shear: <strong>${Math.round(s.maxShear)}°</strong> · DIP Slope: <strong>${(state.dip_slope_deg||0).toFixed(1)}°</strong></div>
+    </div>`;
+
+  // Alternates Compare
+  document.getElementById("sub-alts").innerHTML = `
+    <div class="flex gap-1.5">
+      <button id="btn-auto-alt" class="flex-1 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">Auto-Select Best</button>
+      <button id="btn-restore-dip" class="flex-1 py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-[10px] font-semibold">Restore Orig DIP</button>
+    </div>
+    <div class="rounded-xl border border-[#243447] overflow-hidden">
+      <table class="w-full text-[10px]">
+        <thead class="bg-[#0d141c] text-slate-400"><tr><th class="py-1 px-2 text-left">DZ</th><th>Dist</th><th>Slope</th><th>Score</th><th>Use</th></tr></thead>
+        <tbody class="divide-y divide-[#1d2b3a] bg-[#0d1520]">
+          ${s.alternates.map((a, i) => `
+            <tr>
+              <td class="py-1 px-2 font-bold text-slate-200">${a.label}</td>
+              <td class="text-center font-mono">${fmtShort(a.dist)}</td>
+              <td class="text-center font-mono">${a.slope}°</td>
+              <td class="text-center font-bold ${a.score>=80?'text-emerald-400':'text-amber-400'}">${a.score}%</td>
+              <td class="text-center"><button data-altidx="${i}" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Set</button></td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  document.querySelectorAll("[data-altidx]").forEach(b => b.addEventListener("click", () => {
+    const a = s.alternates[Number(b.dataset.altidx)];
+    state.dip_lat = a.lat; state.dip_lon = a.lon; state.dip_slope_deg = a.slope; state.dip_grade = a.grade;
+    saveState(); syncInputs(); renderAll(); showToast(`Re-planned to ${a.label}`);
+  }));
+  document.getElementById("btn-auto-alt").addEventListener("click", () => {
+    const a = s.alternates[0];
+    state.dip_lat = a.lat; state.dip_lon = a.lon; state.dip_slope_deg = a.slope; state.dip_grade = a.grade;
+    saveState(); syncInputs(); renderAll(); showToast(`Auto-selected ${a.label} (${a.score}%)`);
+  });
+  document.getElementById("btn-restore-dip").addEventListener("click", () => {
+    state.dip_lat = state.original_dip_lat || DEFAULT_MISSION.dip_lat;
+    state.dip_lon = state.original_dip_lon || DEFAULT_MISSION.dip_lon;
+    state.dip_slope_deg = DEFAULT_MISSION.dip_slope_deg;
+    state.dip_grade = "Good";
+    saveState(); syncInputs(); renderAll(); showToast("Restored original DIP");
+  });
+
+  // Hazards
+  document.getElementById("sub-hazards").innerHTML = `
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-1.5 text-[11px]">
+      <div class="font-bold text-amber-400">Terrain & Weather Hazards</div>
+      ${s.warnings.length ? s.warnings.map(w => `<div class="text-slate-200">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("") : `<div class="text-emerald-300">No active weather shear or high-wind warnings.</div>`}
+      <div class="text-slate-400 pt-1">DIP Elevation: ${state.dip_elev_m} m · Slope: ${(state.dip_slope_deg||0).toFixed(1)}° · Grade: <strong>${state.dip_grade}</strong></div>
+    </div>`;
 }
 
-function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
-  clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => t.classList.add("hidden"), 2400);
+// ==================== LIVE OPEN-METEO WEATHER FETCH ====================
+async function fetchOpenMeteo() {
+  const model = document.getElementById("sel-wx-model").value;
+  const st = document.getElementById("wind-model-status");
+  st.textContent = "Fetching…";
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${state.dip_lat.toFixed(4)}&longitude=${state.dip_lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m&hourly=wind_speed_10m,wind_direction_10m,wind_speed_80m,wind_direction_80m,wind_speed_120m,wind_direction_120m,wind_speed_925hPa,wind_direction_925hPa,wind_speed_850hPa,wind_direction_850hPa,wind_speed_700hPa,wind_direction_700hPa,wind_speed_500hPa,wind_direction_500hPa&wind_speed_unit=kn&models=${model}&forecast_days=1`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const h = data.hourly;
+    const layers = [
+      { alt_ft_agl: 18000, spd: h.wind_speed_500hPa?.[0], dir: h.wind_direction_500hPa?.[0] },
+      { alt_ft_agl: 10000, spd: h.wind_speed_700hPa?.[0], dir: h.wind_direction_700hPa?.[0] },
+      { alt_ft_agl: 5000,  spd: h.wind_speed_850hPa?.[0], dir: h.wind_direction_850hPa?.[0] },
+      { alt_ft_agl: 2500,  spd: h.wind_speed_925hPa?.[0], dir: h.wind_direction_925hPa?.[0] },
+      { alt_ft_agl: 400,   spd: h.wind_speed_120m?.[0],   dir: h.wind_direction_120m?.[0] },
+      { alt_ft_agl: 260,   spd: h.wind_speed_80m?.[0],    dir: h.wind_direction_80m?.[0] },
+      { alt_ft_agl: 33,    spd: h.wind_speed_10m?.[0],    dir: h.wind_direction_10m?.[0] }
+    ].filter(x => Number.isFinite(x.spd) && Number.isFinite(x.dir))
+     .map(x => ({ alt_ft_agl: x.alt_ft_agl, dir_from_deg: Math.round(x.dir), speed_kt: Math.round(x.spd) }));
+    if (!layers.length) throw new Error("No wind layers returned");
+    state.wind_layers = layers;
+    saveState(); renderAll();
+    st.textContent = `Live (${model})`;
+    showToast(`Loaded ${layers.length} live layers`);
+  } catch (e) {
+    st.textContent = "Fetch failed";
+    showToast("Weather fetch error: " + e.message);
+  }
 }
 
 // ==================== GPS ====================
 function updateGpsMap() {
   gpsGroup.clearLayers();
-  if (gpsTrack.length > 1) {
-    L.polyline(gpsTrack, { color: "#10b981", weight: 2.5, opacity: 0.85 }).addTo(gpsGroup);
-  }
+  if (gpsTrack.length > 1) L.polyline(gpsTrack, { color: "#10b981", weight: 2.5, opacity: 0.9 }).addTo(gpsGroup);
   if (gpsLastFix) {
-    L.circle([gpsLastFix.lat, gpsLastFix.lon], {
-      radius: Math.max(5, gpsLastFix.acc || 10),
-      color: "#10b981", weight: 1, fillOpacity: 0.14
-    }).addTo(gpsGroup);
-    L.circleMarker([gpsLastFix.lat, gpsLastFix.lon], {
-      radius: 6, color: "#fff", weight: 2, fillColor: "#10b981", fillOpacity: 1
-    }).addTo(gpsGroup);
+    L.circle([gpsLastFix.lat, gpsLastFix.lon], { radius: Math.max(5, gpsLastFix.acc || 10), color: "#10b981", weight: 1, fillOpacity: 0.14 }).addTo(gpsGroup);
+    L.circleMarker([gpsLastFix.lat, gpsLastFix.lon], { radius: 6, color: "#fff", weight: 2, fillColor: "#10b981", fillOpacity: 1 }).addTo(gpsGroup);
+    if (gpsLastFix.hdg && gpsLastFix.spd > 0.5) {
+      const tip = offsetLatLon(gpsLastFix.lat, gpsLastFix.lon, gpsLastFix.hdg, Math.max(100, gpsLastFix.spd * 25));
+      L.polyline([[gpsLastFix.lat, gpsLastFix.lon], tip], { color: "#34d399", weight: 2.5 }).addTo(gpsGroup);
+    }
   }
 }
-
 function startGps() {
-  if (!navigator.geolocation) {
-    showToast("Geolocation unavailable in this browser");
-    return;
-  }
+  if (!navigator.geolocation) { showToast("Geolocation unavailable"); return; }
   if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+  document.getElementById("gps-error-help").classList.add("hidden");
   document.getElementById("gps-badge").textContent = "TRACKING";
   document.getElementById("gps-badge").className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300";
   gpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
       const c = pos.coords;
-      gpsLastFix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, spd: c.speed, hdg: c.heading };
+      gpsLastFix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, spd: c.speed || 0, hdg: c.heading || 0 };
       gpsTrack.push([c.latitude, c.longitude]);
       if (gpsTrack.length > 1200) gpsTrack.shift();
       document.getElementById("gps-error-help").classList.add("hidden");
       document.getElementById("gps-out-latlon").textContent = `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}`;
       document.getElementById("gps-out-mgrs").textContent = MGRS.toMGRS(c.latitude, c.longitude);
       document.getElementById("gps-out-acc").textContent = `±${Math.round(c.accuracy || 0)} m`;
-      document.getElementById("gps-out-spd").textContent = `${((c.speed || 0) * 1.94384).toFixed(1)} kt / ${Math.round(c.heading || 0)}°`;
+      document.getElementById("gps-out-spd").textContent = `${(gpsLastFix.spd*1.94384).toFixed(1)}kt / ${Math.round(gpsLastFix.hdg)}° / ${gpsTrack.length}p`;
+      if (document.getElementById("sel-gps-dip-mode").value === "follow") {
+        state.dip_lat = c.latitude; state.dip_lon = c.longitude;
+        syncInputs(); renderAll();
+      }
       updateGpsMap();
       if (document.getElementById("chk-gps-follow").checked) map.panTo([c.latitude, c.longitude]);
     },
@@ -985,240 +1014,193 @@ function startGps() {
     },
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
   );
-  showToast("GPS tracking started");
 }
-
 function stopGps() {
-  if (gpsWatchId !== null) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = null;
-  }
+  if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
   document.getElementById("gps-badge").textContent = "IDLE";
   document.getElementById("gps-badge").className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300";
-  showToast("GPS stopped");
 }
 
-// ==================== EXPORT ====================
+// ==================== SYNC & UI HELPERS ====================
+function syncInputs() {
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+  set("inp-name", state.mission_name);
+  set("inp-jump-type", state.jump_type);
+  set("inp-dip-mgrs", MGRS.toMGRS(state.dip_lat, state.dip_lon));
+  set("inp-dip-lat", Number(state.dip_lat).toFixed(6));
+  set("inp-dip-lon", Number(state.dip_lon).toFixed(6));
+  set("inp-exit-alt", state.exit_alt_ft_agl);
+  set("inp-open-alt", state.open_alt_ft_agl);
+  set("inp-hdg-mag", state.aircraft_heading_mag_deg);
+  set("inp-mag-var", state.magnetic_variation_deg);
+  set("inp-tas", state.aircraft_true_airspeed_kt);
+  set("inp-canopy-preset", state.parachute_type);
+  set("inp-canopy-fs", state.canopy_forward_speed_kt);
+  set("inp-canopy-k", state.canopy_drift_k);
+  set("inp-sf-kft", state.canopy_safety_factor_kft);
+  set("inp-glide-best", state.glide_ratio_best);
+  set("inp-glide-min", state.glide_ratio_min);
+  set("inp-jumpers", state.jumpers_per_stick);
+  set("inp-sticks", state.stick_count);
+  set("inp-stick-sep", state.stick_separation_s);
+  set("inp-route-wps", state.route_waypoints_text || "");
+  document.getElementById("dip-grade-pill").textContent = state.dip_grade || "Good";
+}
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(window.__tt); window.__tt = setTimeout(() => t.classList.add("hidden"), 2500);
+}
 function downloadFile(name, content, type) {
   const blob = new Blob([content], { type });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-
-function exportKML() {
-  const s = lastSolution;
-  const ptKml = (name, p) => `<Placemark><name>${name}</name><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`;
-  const lineKml = (name, path) => `<Placemark><name>${name}</name><LineString><coordinates>${path.map(c => `${c[1]},${c[0]},0`).join(" ")}</coordinates></LineString></Placemark>`;
-  const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${state.mission_name}</name>${ptKml("DIP", s.dip)}${ptKml("OP", s.op)}${ptKml("PRP", s.prp)}${ptKml("HARP", s.harp)}${lineKml("Run-In", s.flightPath)}${lineKml("Freefall", s.ffPath)}${lineKml("Canopy", s.cdPath)}</Document></kml>`;
-  downloadFile(`${state.mission_name.replace(/\s+/g, "_")}.kml`, kml, "application/vnd.google-earth.kml+xml");
-  showToast("KML downloaded");
-}
-
-function buildSummaryText() {
+function buildReportText() {
   const s = lastSolution;
   return [
-    `${state.mission_name} (${state.jump_type}) — ${s.goStatus}`,
-    `Exit: ${state.exit_alt_ft_agl} ft | Open: ${state.open_alt_ft_agl} ft | HDG: ${state.aircraft_heading_mag_deg}°M / ${s.hdgTrue.toFixed(1)}°T`,
+    `FUSION AIRBORNE MISSION PLANNER — READINESS REPORT`,
+    `Mission: ${state.mission_name} (${state.jump_type}) | Status: ${s.goStatus} | Risk: ${s.compositeRisk}/100`,
     `DIP:  ${MGRS.toMGRS(s.dip.lat, s.dip.lon)} (${s.dip.lat.toFixed(5)}, ${s.dip.lon.toFixed(5)})`,
     `OP:   ${MGRS.toMGRS(s.op.lat, s.op.lon)}`,
     `PRP:  ${MGRS.toMGRS(s.prp.lat, s.prp.lon)}`,
     `HARP: ${MGRS.toMGRS(s.harp.lat, s.harp.lon)}`,
-    `FF Drift: ${Math.round(s.ffDriftM)} m @ ${Math.round(s.ffDir)}° | CD Drift: ${Math.round(s.cdDriftM)} m @ ${Math.round(s.cdDir)}°`,
-    `Forward Throw: ${Math.round(s.totalThrow)} m | Dispersion: ${Math.round(s.disp)} m`
+    `Alt: Exit ${state.exit_alt_ft_agl} ft / Open ${state.open_alt_ft_agl} ft | HDG: ${state.aircraft_heading_mag_deg}°M / ${s.hdgTrue.toFixed(1)}°T`,
+    `Drift: FF ${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}° | CD ${fmtDist(s.cdDriftM)} @ ${Math.round(s.cdDir)}°`,
+    `Throw: ${fmtShort(s.totalThrow)} (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})`,
+    `Timeline: FF ~${s.ffDurationS}s | Canopy ~${s.canopyDurationMin.toFixed(1)}m | Best/Min Glide ${fmtDist(s.glideBestM)}/${fmtDist(s.glideMinM)}`,
+    `Warnings: ${s.warnings.map(w => w.title + " - " + w.detail).join("; ") || "None"}`
   ].join("\n");
 }
 
-// ==================== WIRE EVENTS ====================
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("tab-active"));
-    btn.classList.add("tab-active");
-    document.querySelectorAll(".tab-pane").forEach(p => p.classList.add("hidden"));
-    document.getElementById("tab-" + btn.dataset.tab).classList.remove("hidden");
-  });
-});
-
-const bindNum = (id, key) => {
-  document.getElementById(id).addEventListener("input", (e) => {
-    const v = parseFloat(e.target.value);
-    if (Number.isFinite(v)) { state[key] = v; saveState(); renderAll(); }
-  });
-};
-document.getElementById("inp-name").addEventListener("input", (e) => { state.mission_name = e.target.value; saveState(); });
-document.getElementById("inp-jump-type").addEventListener("change", (e) => { state.jump_type = e.target.value; saveState(); renderAll(); });
-bindNum("inp-dip-lat", "dip_lat");
-bindNum("inp-dip-lon", "dip_lon");
-bindNum("inp-exit-alt", "exit_alt_ft_agl");
-bindNum("inp-open-alt", "open_alt_ft_agl");
-bindNum("inp-hdg-mag", "aircraft_heading_mag_deg");
-bindNum("inp-mag-var", "magnetic_variation_deg");
-bindNum("inp-tas", "aircraft_true_airspeed_kt");
-bindNum("inp-jumpers", "jumpers_per_stick");
-bindNum("inp-canopy-fs", "canopy_forward_speed_kt");
-bindNum("inp-canopy-k", "canopy_drift_k");
-bindNum("inp-sf-kft", "canopy_safety_factor_kft");
-bindNum("inp-sticks", "stick_count");
-bindNum("inp-stick-sep", "stick_separation_s");
-
-document.getElementById("inp-canopy-preset").addEventListener("change", (e) => {
-  const p = CANOPY_PRESETS[e.target.value];
-  state.parachute_type = e.target.value;
-  if (p) {
-    state.canopy_forward_speed_kt = p.fs;
-    state.canopy_drift_k = p.k;
-    state.canopy_safety_factor_kft = p.sf;
-  }
-  saveState(); syncInputs(); renderAll();
-});
-
-document.getElementById("btn-apply-mgrs").addEventListener("click", () => {
-  const res = MGRS.toLatLon(document.getElementById("inp-dip-mgrs").value);
-  if (!res) { showToast("Invalid MGRS format"); return; }
-  [state.dip_lat, state.dip_lon] = res;
-  map.setView(res, 13);
-  saveState(); syncInputs(); renderAll();
-  showToast("DIP moved to MGRS");
-});
-
-document.getElementById("btn-basemap").addEventListener("click", () => {
-  if (basemapMode === "sat") {
-    map.removeLayer(tileSat); tileTopo.addTo(map); basemapMode = "topo";
-    document.getElementById("basemap-label").textContent = "Topo";
-  } else {
-    map.removeLayer(tileTopo); tileSat.addTo(map); basemapMode = "sat";
-    document.getElementById("basemap-label").textContent = "Satellite";
-  }
-});
-
-document.getElementById("btn-grid-toggle").addEventListener("click", () => {
-  const cycle = [500, 250, 100, 0];
-  gridSpacingM = cycle[(cycle.indexOf(gridSpacingM) + 1) % cycle.length];
-  document.getElementById("grid-label").textContent = gridSpacingM ? `Grid ${gridSpacingM}m` : "Grid Off";
+// Build Layer Toggles UI
+document.getElementById("layer-toggles").innerHTML = LAYER_DEFS.map(([k, lbl]) => `
+  <label class="flex items-center gap-1.5 cursor-pointer py-0.5">
+    <input type="checkbox" data-layer="${k}" checked class="accent-sky-400" />
+    <span>${lbl}</span>
+  </label>`).join("");
+document.querySelectorAll("[data-layer]").forEach(chk => chk.addEventListener("change", () => {
+  layerVis[chk.dataset.layer] = chk.checked; renderAll();
+}));
+document.getElementById("btn-layers-all").addEventListener("click", () => {
+  LAYER_DEFS.forEach(([k]) => layerVis[k] = true);
+  document.querySelectorAll("[data-layer]").forEach(c => c.checked = true);
   renderAll();
 });
 
-document.getElementById("btn-tap-dip").addEventListener("click", (e) => {
-  tapDipMode = !tapDipMode;
-  e.currentTarget.classList.toggle("ring-2", tapDipMode);
-  e.currentTarget.classList.toggle("ring-rose-400", tapDipMode);
-  if (tapDipMode) showToast("Tap anywhere on the map to place DIP");
-});
+// ==================== WIRE EVENTS ====================
+document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("tab-active"));
+  btn.classList.add("tab-active");
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.add("hidden"));
+  document.getElementById("tab-" + btn.dataset.tab).classList.remove("hidden");
+  if (btn.dataset.tab === "winds" && windChart) setTimeout(() => windChart.resize(), 80);
+}));
+document.querySelectorAll(".subtab-btn").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".subtab-btn").forEach(b => b.classList.remove("subtab-active"));
+  btn.classList.add("subtab-active");
+  document.querySelectorAll(".sub-pane").forEach(p => p.classList.add("hidden"));
+  document.getElementById("sub-" + btn.dataset.sub).classList.remove("hidden");
+}));
 
+const bindNum = (id, key) => document.getElementById(id).addEventListener("input", e => {
+  const v = parseFloat(e.target.value);
+  if (Number.isFinite(v)) { state[key] = v; saveState(); renderAll(); }
+});
+document.getElementById("inp-name").addEventListener("input", e => { state.mission_name = e.target.value; saveState(); });
+document.getElementById("inp-jump-type").addEventListener("change", e => { state.jump_type = e.target.value; saveState(); renderAll(); });
+document.getElementById("inp-route-wps").addEventListener("input", e => { state.route_waypoints_text = e.target.value; saveState(); renderAll(); });
+bindNum("inp-dip-lat", "dip_lat"); bindNum("inp-dip-lon", "dip_lon");
+bindNum("inp-exit-alt", "exit_alt_ft_agl"); bindNum("inp-open-alt", "open_alt_ft_agl");
+bindNum("inp-hdg-mag", "aircraft_heading_mag_deg"); bindNum("inp-mag-var", "magnetic_variation_deg");
+bindNum("inp-tas", "aircraft_true_airspeed_kt"); bindNum("inp-canopy-fs", "canopy_forward_speed_kt");
+bindNum("inp-canopy-k", "canopy_drift_k"); bindNum("inp-sf-kft", "canopy_safety_factor_kft");
+bindNum("inp-glide-best", "glide_ratio_best"); bindNum("inp-glide-min", "glide_ratio_min");
+bindNum("inp-jumpers", "jumpers_per_stick"); bindNum("inp-sticks", "stick_count"); bindNum("inp-stick-sep", "stick_separation_s");
+
+document.getElementById("inp-canopy-preset").addEventListener("change", e => {
+  const p = CANOPY_PRESETS[e.target.value]; state.parachute_type = e.target.value;
+  if (p) { state.canopy_forward_speed_kt = p.fs; state.canopy_drift_k = p.k; state.canopy_safety_factor_kft = p.sf; state.glide_ratio_best = p.best; state.glide_ratio_min = p.min; }
+  saveState(); syncInputs(); renderAll();
+});
+document.getElementById("btn-apply-mgrs").addEventListener("click", () => {
+  const res = MGRS.toLatLon(document.getElementById("inp-dip-mgrs").value);
+  if (!res) { showToast("Invalid MGRS"); return; }
+  [state.dip_lat, state.dip_lon] = res; map.setView(res, 12); saveState(); syncInputs(); renderAll();
+});
+document.getElementById("btn-save-mission").addEventListener("click", () => { saveState(); renderAll(); showToast("Mission values saved"); });
+document.getElementById("btn-run-analysis").addEventListener("click", () => { renderAll(); document.querySelector('[data-tab="console"]').click(); showToast("Full mission analysis updated"); });
+document.getElementById("btn-fetch-wx").addEventListener("click", fetchOpenMeteo);
+document.getElementById("btn-units").addEventListener("click", e => {
+  units = units === "MET" ? "IMP" : "MET"; e.target.textContent = units; renderAll();
+});
+document.getElementById("btn-clean").addEventListener("click", e => {
+  cleanMode = !cleanMode; e.target.classList.toggle("bg-sky-500", cleanMode); e.target.classList.toggle("text-slate-950", cleanMode); renderAll();
+});
+document.getElementById("btn-basemap").addEventListener("click", () => {
+  if (basemapMode === "sat") { map.removeLayer(tileSat); tileTopo.addTo(map); basemapMode = "topo"; document.getElementById("basemap-label").textContent = "Topo"; }
+  else { map.removeLayer(tileTopo); tileSat.addTo(map); basemapMode = "sat"; document.getElementById("basemap-label").textContent = "Satellite"; }
+});
+document.getElementById("btn-grid-toggle").addEventListener("click", () => {
+  const c = [500, 250, 100, 0]; gridSpacingM = c[(c.indexOf(gridSpacingM)+1)%c.length];
+  document.getElementById("grid-label").textContent = gridSpacingM ? `Grid ${gridSpacingM}m` : "Grid Off"; renderAll();
+});
+document.getElementById("btn-tap-dip").addEventListener("click", e => {
+  tapDipMode = !tapDipMode; e.currentTarget.classList.toggle("ring-2", tapDipMode); e.currentTarget.classList.toggle("ring-rose-400", tapDipMode);
+});
 document.getElementById("btn-recenter").addEventListener("click", () => {
   if (!lastSolution) return;
-  const bounds = L.latLngBounds([
-    [lastSolution.dip.lat, lastSolution.dip.lon],
-    [lastSolution.op.lat, lastSolution.op.lon],
-    [lastSolution.prp.lat, lastSolution.prp.lon],
-    [lastSolution.harp.lat, lastSolution.harp.lon]
-  ]);
-  map.fitBounds(bounds.pad(0.25));
+  map.fitBounds(L.latLngBounds([[lastSolution.dip.lat,lastSolution.dip.lon],[lastSolution.op.lat,lastSolution.op.lon],[lastSolution.prp.lat,lastSolution.prp.lon],[lastSolution.harp.lat,lastSolution.harp.lon]]).pad(0.25));
 });
-
-document.getElementById("btn-gps-quick").addEventListener("click", () => {
-  if (gpsWatchId === null) startGps(); else stopGps();
-});
+document.getElementById("btn-gps-quick").addEventListener("click", () => gpsWatchId === null ? startGps() : stopGps());
 document.getElementById("btn-gps-start").addEventListener("click", startGps);
 document.getElementById("btn-gps-stop").addEventListener("click", stopGps);
 document.getElementById("btn-gps-set-dip").addEventListener("click", () => {
-  if (!gpsLastFix) { showToast("Start GPS and wait for a fix first"); return; }
-  state.dip_lat = gpsLastFix.lat;
-  state.dip_lon = gpsLastFix.lon;
-  saveState(); syncInputs(); renderAll();
-  showToast("DIP snapped to GPS fix");
+  if (!gpsLastFix) { showToast("No GPS fix yet"); return; }
+  state.dip_lat = gpsLastFix.lat; state.dip_lon = gpsLastFix.lon; saveState(); syncInputs(); renderAll(); showToast("DIP snapped to GPS");
 });
-document.getElementById("btn-gps-clear-track").addEventListener("click", () => {
-  gpsTrack = []; updateGpsMap(); showToast("Track cleared");
-});
-
-document.getElementById("btn-add-wind").addEventListener("click", () => {
-  state.wind_layers.push({ alt_ft_agl: 1500, dir_from_deg: 240, speed_kt: 8 });
-  saveState(); renderAll();
-});
-document.getElementById("btn-import-winds").addEventListener("click", () => {
-  document.getElementById("wind-import-box").classList.toggle("hidden");
-});
-document.getElementById("btn-wind-paste-cancel").addEventListener("click", () => {
-  document.getElementById("wind-import-box").classList.add("hidden");
-});
+document.getElementById("btn-gps-clear-track").addEventListener("click", () => { gpsTrack = []; updateGpsMap(); showToast("Track cleared"); });
+document.getElementById("btn-add-wind").addEventListener("click", () => { state.wind_layers.push({ alt_ft_agl: 1500, dir_from_deg: 240, speed_kt: 8 }); saveState(); renderAll(); });
+document.getElementById("btn-import-winds").addEventListener("click", () => document.getElementById("wind-import-box").classList.toggle("hidden"));
+document.getElementById("btn-wind-paste-cancel").addEventListener("click", () => document.getElementById("wind-import-box").classList.add("hidden"));
 document.getElementById("btn-wind-paste-apply").addEventListener("click", () => {
-  const lines = document.getElementById("inp-wind-paste").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const parsed = [];
-  for (const line of lines) {
-    const parts = line.split(/[,\s;]+/).map(Number);
-    if (parts.length >= 3 && parts.every(Number.isFinite)) {
-      parsed.push({ alt_ft_agl: parts[0], dir_from_deg: ((parts[1] % 360) + 360) % 360, speed_kt: Math.max(0, parts[2]) });
-    }
-  }
-  if (!parsed.length) { showToast("No valid rows found"); return; }
-  state.wind_layers = parsed;
-  document.getElementById("wind-import-box").classList.add("hidden");
-  saveState(); renderAll();
-  showToast(`Loaded ${parsed.length} wind layers`);
+  const parsed = document.getElementById("inp-wind-paste").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const p = l.split(/[,\s;]+/).map(Number);
+    return p.length >= 3 && p.every(Number.isFinite) ? { alt_ft_agl: p[0], dir_from_deg: ((p[1]%360)+360)%360, speed_kt: Math.max(0, p[2]) } : null;
+  }).filter(Boolean);
+  if (!parsed.length) { showToast("No valid rows"); return; }
+  state.wind_layers = parsed; document.getElementById("wind-import-box").classList.add("hidden"); saveState(); renderAll(); showToast(`Loaded ${parsed.length} layers`);
 });
-
-document.getElementById("btn-export-top").addEventListener("click", exportKML);
-document.getElementById("btn-export-kml").addEventListener("click", exportKML);
-document.getElementById("btn-export-json").addEventListener("click", () => {
-  downloadFile(`${state.mission_name.replace(/\s+/g, "_")}.json`, JSON.stringify(state, null, 2), "application/json");
-  showToast("JSON exported");
+document.getElementById("btn-export-kml").addEventListener("click", () => {
+  const s = lastSolution;
+  const pt = (n, p) => `<Placemark><name>${n}</name><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`;
+  const ln = (n, arr) => `<Placemark><name>${n}</name><LineString><coordinates>${arr.map(c=>`${c[1]},${c[0]},0`).join(" ")}</coordinates></LineString></Placemark>`;
+  downloadFile(`${state.mission_name.replace(/\s+/g,"_")}.kml`, `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${state.mission_name}</name>${pt("DIP",s.dip)}${pt("OP",s.op)}${pt("PRP",s.prp)}${pt("HARP",s.harp)}${ln("Run-In",s.flightPath)}${ln("Freefall",s.ffPath)}${ln("Canopy",s.cdPath)}</Document></kml>`, "application/vnd.google-earth.kml+xml");
 });
+document.getElementById("btn-export-json").addEventListener("click", () => downloadFile(`${state.mission_name.replace(/\s+/g,"_")}.json`, JSON.stringify(state, null, 2), "application/json"));
+document.getElementById("btn-snapshot-txt").addEventListener("click", () => downloadFile(`${state.mission_name.replace(/\s+/g,"_")}_Report.txt`, buildReportText(), "text/plain"));
 document.getElementById("btn-copy-card").addEventListener("click", () => {
-  const txt = buildSummaryText();
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).then(() => showToast("Planning card copied")).catch(() => {
-      const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
-      document.execCommand("copy"); ta.remove(); showToast("Planning card copied");
-    });
-  } else {
-    const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
-    document.execCommand("copy"); ta.remove(); showToast("Planning card copied");
-  }
+  const txt = buildReportText();
+  (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => showToast("Planning card copied")).catch(() => {
+    const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); showToast("Planning card copied");
+  });
 });
 document.getElementById("btn-reset-mission").addEventListener("click", () => {
-  state = structuredClone(DEFAULT_MISSION);
-  saveState(); syncInputs(); renderAll();
-  map.setView([state.dip_lat, state.dip_lon], 13);
-  showToast("Reset to saved mission defaults");
+  state = structuredClone(DEFAULT_MISSION); saveState(); syncInputs(); renderAll(); map.setView([state.dip_lat, state.dip_lon], 12); showToast("Reset complete");
 });
-
-
-let panelMode = "split";
 document.getElementById("btn-panel-size").addEventListener("click", () => {
-  const panel = document.getElementById("control-panel");
-  const label = document.getElementById("panel-size-label");
-  const icon = document.getElementById("panel-size-icon");
-  if (panelMode === "split") {
-    panelMode = "full";
-    panel.style.height = "76dvh";
-    label.textContent = "Map";
-    icon.setAttribute("data-lucide", "chevrons-down");
-  } else if (panelMode === "full") {
-    panelMode = "min";
-    panel.style.height = "62px";
-    label.textContent = "Open";
-    icon.setAttribute("data-lucide", "chevrons-up");
-  } else {
-    panelMode = "split";
-    panel.style.height = "44dvh";
-    label.textContent = "Full";
-    icon.setAttribute("data-lucide", "chevrons-up");
-  }
-  lucide.createIcons();
-  setTimeout(() => map.invalidateSize(), 260);
+  const p = document.getElementById("control-panel"), l = document.getElementById("panel-size-label"), ic = document.getElementById("panel-size-icon");
+  if (panelMode === "split") { panelMode = "full"; p.style.height = "78dvh"; l.textContent = "Map"; ic.setAttribute("data-lucide", "chevrons-down"); }
+  else if (panelMode === "full") { panelMode = "min"; p.style.height = "58px"; l.textContent = "Open"; ic.setAttribute("data-lucide", "chevrons-up"); }
+  else { panelMode = "split"; p.style.height = "45dvh"; l.textContent = "Full"; ic.setAttribute("data-lucide", "chevrons-up"); }
+  lucide.createIcons(); setTimeout(() => map.invalidateSize(), 260);
 });
 
 // ==================== INIT ====================
 lucide.createIcons();
 syncInputs();
 renderAll();
-setTimeout(() => {
-  map.invalidateSize();
-  document.getElementById("btn-recenter").click();
-}, 250);
+setTimeout(() => { map.invalidateSize(); document.getElementById("btn-recenter").click(); }, 250);
 window.addEventListener("resize", () => map.invalidateSize());
 
 if ("serviceWorker" in navigator) {
