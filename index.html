@@ -43,6 +43,10 @@
     input:focus, select:focus, textarea:focus { border-color: #38bdf8; }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-thumb { background: #243447; border-radius: 9999px; }
+    @keyframes gpsPulse { 0%{transform:scale(0.8);opacity:0.9;} 100%{transform:scale(2.4);opacity:0;} }
+    .gps-pulse { width:16px;height:16px;border-radius:9999px;background:#0ea5e9;border:2.5px solid #fff;box-shadow:0 0 10px rgba(14,165,233,.9);position:relative; }
+    .gps-pulse::after { content:"";position:absolute;inset:-4px;border-radius:9999px;border:2px solid #38bdf8;animation:gpsPulse 1.6s ease-out infinite; }
+    .alt-diamond { width:14px;height:14px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.75); }
   </style>
 </head>
 <body class="flex flex-col h-[100dvh] w-full overflow-hidden">
@@ -57,7 +61,7 @@
         <div class="flex items-center gap-1.5">
           <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white truncate">Fusion AMP Elite</h1>
           <span id="badge-jump-type" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">HALO</span>
-          <span id="badge-gonogo" class="text-[9px] font-bold px-1.5 py-0.5 rounded border">GO</span>
+          <button id="badge-gonogo" title="Tap for GO/NO-GO facts" class="text-[9px] font-bold px-1.5 py-0.5 rounded border cursor-pointer">GO</button>
         </div>
         <div id="header-mgrs" class="text-[10px] text-slate-400 font-mono truncate">17SPV5699003226</div>
       </div>
@@ -231,8 +235,13 @@
                 <option value="best_match">Open-Meteo Best Match</option>
                 <option value="gfs_seamless">GFS (Global Forecast System)</option>
                 <option value="ecmwf_ifs025">ECMWF IFS</option>
+                <option value="mark_schulze">Mark Schulze (Winds Aloft)</option>
               </select>
               <button id="btn-fetch-wx" class="px-3 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs shrink-0">Fetch</button>
+            </div>
+            <div id="ms-helper" class="hidden pt-1 border-t border-[#1d2b3a] flex items-center justify-between gap-2 text-[10px] text-slate-300">
+              <span>Mark Schulze blocks direct browser CORS fetch. Open your DIP forecast, copy the table, and tap <strong>Paste CSV</strong>.</span>
+              <a id="link-mark-schulze" href="https://www.markschulze.net/winds/" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold shrink-0">Open</a>
             </div>
           </div>
 
@@ -424,7 +433,7 @@ const LAYER_DEFS = [
   ["windCone",    "Wind Cone",             `<svg width="24" height="14"><polygon points="2,7 22,1 22,13" fill="#f59e0b" fill-opacity="0.3" stroke="#f59e0b" stroke-width="1.2"/></svg>`],
   ["glideRings",  "Glide Rings (Best/Min)",`<svg width="24" height="14"><circle cx="12" cy="7" r="6" fill="none" stroke="#22c55e" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="12" cy="7" r="3.2" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="2 2"/></svg>`],
   ["zeroWind",    "Zero-Wind Circle",      `<svg width="24" height="14"><circle cx="12" cy="7" r="5.5" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.5"/></svg>`],
-  ["alternates",  "Alternate DZs",         `<svg width="24" height="12"><circle cx="6" cy="6" r="4" fill="#22c55e" stroke="#fff" stroke-width="1"/><circle cx="18" cy="6" r="4" fill="#ef4444" stroke="#fff" stroke-width="1"/></svg>`],
+  ["alternates",  "Alternate DZs (♦)",     `<svg width="24" height="14"><rect x="3" y="3" width="7" height="7" transform="rotate(45 6.5 6.5)" fill="#14b8a6" stroke="#fff" stroke-width="1"/><rect x="14" y="3" width="7" height="7" transform="rotate(45 17.5 6.5)" fill="#ef4444" stroke="#fff" stroke-width="1"/></svg>`],
   ["hazards",     "Hazards & Risk Heat",   `<svg width="24" height="14"><polygon points="12,1 22,13 2,13" fill="#ef4444" stroke="#fff" stroke-width="1"/></svg>`],
   ["route",       "HAHO Waypoints",        `<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#c084fc" stroke-width="2.2" stroke-dasharray="4 3"/></svg>`]
 ];
@@ -443,7 +452,8 @@ let gpsTrack = [];
 let windChart = null;
 let panelMode = "split";
 
-let osmHazards = []; // { kind: "power"|"water"|"wood"|"tower", label, lat, lon, coords?, distToRouteM? }
+let osmHazards = [];
+let osmOpenZones = []; // real OSM open clearings: grass, meadow, farmland, pitch, park, aeroway // { kind: "power"|"water"|"wood"|"tower", label, lat, lon, coords?, distToRouteM? }
 let osmStatus = "Not yet analyzed (tap Analyze Terrain & Hazards)";
 let liveElevations = {}; // label -> meters
 let osmLoading = false;
@@ -498,17 +508,20 @@ async function analyzeTerrainAndHazards() {
     }
   } catch (e) {}
 
-  // 2) Fetch live hazards from OpenStreetMap Overpass API
-  const query = `[out:json][timeout:18];(
+  // 2) Fetch live hazards AND real open candidate landing zones from OpenStreetMap Overpass API
+  const query = `[out:json][timeout:20];(
     way["power"~"line|minor_line"](${bbox});
     node["power"~"substation|tower"](${bbox});
     way["power"="substation"](${bbox});
     node["man_made"~"tower|mast"](${bbox});
     way["natural"="water"](${bbox});
-    relation["natural"="water"](${bbox});
     way["natural"="wood"](${bbox});
     way["landuse"="forest"](${bbox});
-  );out center 80;`;
+    way["landuse"~"grass|meadow|farmland|recreation_ground"](${bbox});
+    way["natural"="grassland"](${bbox});
+    way["leisure"~"pitch|park"](${bbox});
+    way["aeroway"~"runway|helipad|aerodrome"](${bbox});
+  );out center 140;`;
 
   try {
     const res = await fetch("https://overpass-api.de/api/interpreter", {
@@ -519,22 +532,31 @@ async function analyzeTerrainAndHazards() {
     if (!res.ok) throw new Error("Overpass HTTP " + res.status);
     const data = await res.json();
     const feats = [];
+    const opens = [];
     for (const el of (data.elements || [])) {
       const t = el.tags || {};
       const lat = el.lat ?? el.center?.lat;
       const lon = el.lon ?? el.center?.lon;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      if (t.landuse && ["grass","meadow","farmland","recreation_ground"].includes(t.landuse) ||
+          t.natural === "grassland" || (t.leisure && ["pitch","park"].includes(t.leisure)) ||
+          (t.aeroway && ["runway","helipad","aerodrome"].includes(t.aeroway))) {
+        const typeLbl = t.aeroway ? "Airfield" : t.leisure === "pitch" ? "Open Field" : t.landuse === "farmland" ? "Farmland" : "Grass/Meadow";
+        opens.push({ label: t.name || typeLbl, type: typeLbl, lat, lon });
+        continue;
+      }
       let kind = "tower", label = t.name || "Hazard";
       if (t.power === "substation") { kind = "power"; label = t.name || "Substation"; }
       else if (t.power === "line" || t.power === "minor_line" || t.power === "tower") { kind = "power"; label = t.power === "tower" ? "Power Tower" : "Power Line"; }
-      else if (t.natural === "water") { kind = "water"; label = t.name || "Water / Lake"; }
-      else if (t.natural === "wood" || t.landuse === "forest") { kind = "wood"; label = t.name || "Wooded / Forest"; }
-      else if (t.man_made === "tower" || t.man_made === "mast") { kind = "tower"; label = t.name || "Tower / Mast"; }
+      else if (t.natural === "water") { kind = "water"; label = t.name || "Water"; }
+      else if (t.natural === "wood" || t.landuse === "forest") { kind = "wood"; label = t.name || "Forest"; }
+      else if (t.man_made === "tower" || t.man_made === "mast") { kind = "tower"; label = t.name || "Tower"; }
       feats.push({ kind, label, lat, lon });
     }
     osmHazards = feats;
-    osmStatus = `Found ${feats.length} terrain/route hazard feature(s) via OpenStreetMap`;
-    showToast(`Analyzed: ${feats.length} hazards found`);
+    osmOpenZones = opens;
+    osmStatus = `Found ${feats.length} hazard(s) & ${opens.length} open landing area(s) via OpenStreetMap`;
+    showToast(`Analyzed: ${opens.length} open DZs, ${feats.length} hazards`);
   } catch (err) {
     osmStatus = "Overpass busy or offline — using baseline slope/wind risk (" + err.message + ")";
     showToast("Hazard check fallback: " + err.message);
@@ -738,34 +760,54 @@ function computeMissionAnalysis(s) {
   const trackStart = offsetLatLon(harpLat, harpLon, revHdg, Math.max(totalThrow, tasMps * maxRingSec * 1.15));
   const trackEnd = offsetLatLon(prpLat, prpLon, hdgTrue, Math.max(300, tasMps * 10));
 
-  // Alternate DZs screened against live OSM hazards (water, woods, power lines, substations)
-  const altTemplates = [
-    { label: "ALT 1", brg: 0,   dist: 600,  slope: 1.8 },
-    { label: "ALT 2", brg: 45,  dist: 1200, slope: 1.4 },
-    { label: "ALT 3", brg: 90,  dist: 2000, slope: 0.8 },
-    { label: "ALT 4", brg: 135, dist: 2800, slope: 1.2 },
-    { label: "ALT 5", brg: 210, dist: 3600, slope: 1.9 },
-    { label: "ALT 6", brg: 300, dist: 4500, slope: 2.2 }
-  ];
-  const alternates = altTemplates.map(t => {
-    const [la, lo] = offsetLatLon(s.dip_lat, s.dip_lon, t.brg, t.dist);
-    const nearby = osmHazards.filter(h => haversineM(la, lo, h.lat, h.lon) <= (h.kind === "power" ? 350 : 280));
-    const powerHit = nearby.some(h => h.kind === "power");
-    const waterHit = nearby.some(h => h.kind === "water");
-    const woodHit  = nearby.some(h => h.kind === "wood");
-    const towerHit = nearby.some(h => h.kind === "tower");
-    let penalty = t.slope * 4.0 + (t.dist / 1000) * 1.8;
+  // Alternate DZs: prioritize REAL OSM open landing zones (grass/meadow/farmland/pitch/airfield) screened against hazards
+  const scoreCandidate = (label, lat, lon, dist, slope, srcType) => {
+    const nearbyPower = osmHazards.filter(h => h.kind === "power" && haversineM(lat, lon, h.lat, h.lon) <= 350);
+    const nearbyWater = osmHazards.filter(h => h.kind === "water" && haversineM(lat, lon, h.lat, h.lon) <= 250);
+    const nearbyWood  = osmHazards.filter(h => h.kind === "wood"  && haversineM(lat, lon, h.lat, h.lon) <= 220);
+    const nearbyTower = osmHazards.filter(h => h.kind === "tower" && haversineM(lat, lon, h.lat, h.lon) <= 280);
+    let penalty = slope * 3.5 + (dist / 1000) * 1.6;
     const flags = [];
-    if (powerHit) { penalty += 45; flags.push("Powerline/Sub"); }
-    if (waterHit) { penalty += 40; flags.push("Water"); }
-    if (woodHit)  { penalty += 22; flags.push("Wooded"); }
-    if (towerHit) { penalty += 20; flags.push("Tower"); }
-    const score = Math.max(10, Math.min(98, Math.round(96 - penalty)));
-    const elev = liveElevations[t.label] ?? Math.round(s.dip_elev_m || 136);
-    const hazardNote = flags.length ? flags.join(", ") : (osmHazards.length ? "Clear" : "Unverified");
-    const grade = (powerHit || waterHit || score < 50) ? "AVOID" : (score >= 78 ? "Good" : "Marginal");
-    return { ...t, lat: la, lon: lo, elev, score, grade, hazardNote, nearbyCount: nearby.length };
-  }).sort((a, b) => b.score - a.score);
+    if (nearbyPower.length) { penalty += 50; flags.push(`Power (${nearbyPower.length})`); }
+    if (nearbyWater.length) { penalty += 45; flags.push(`Water (${nearbyWater.length})`); }
+    if (nearbyWood.length)  { penalty += 28; flags.push(`Woods (${nearbyWood.length})`); }
+    if (nearbyTower.length) { penalty += 25; flags.push(`Tower (${nearbyTower.length})`); }
+    const bonus = srcType ? 6 : 0;
+    const score = Math.max(5, Math.min(99, Math.round(92 + bonus - penalty)));
+    const elev = liveElevations[label] ?? Math.round(s.dip_elev_m || 136);
+    const hazardNote = flags.length ? flags.join(", ") : (srcType ? `Open ${srcType}` : (osmHazards.length ? "Unverified Area" : "Tap Scan Hazards"));
+    const grade = (nearbyPower.length || nearbyWater.length || score < 50) ? "AVOID" : (score >= 76 ? "Good" : "Marginal");
+    return { label, lat, lon, dist, slope, elev, score, grade, hazardNote, srcType: srcType || "Grid Fallback" };
+  };
+
+  let alternates = [];
+  if (osmOpenZones.length) {
+    // Score real OSM open clearings within glide reach, keeping top 6 spaced >= 250m apart
+    const scored = osmOpenZones
+      .map(z => ({ ...z, dist: haversineM(s.dip_lat, s.dip_lon, z.lat, z.lon) }))
+      .filter(z => z.dist >= 150 && z.dist <= Math.max(5000, glideBestM))
+      .map((z, i) => scoreCandidate(`ALT ${i+1}`, z.lat, z.lon, z.dist, 1.2, z.type))
+      .sort((a, b) => b.score - a.score);
+    for (const cand of scored) {
+      if (alternates.length >= 6) break;
+      if (alternates.every(a => haversineM(a.lat, a.lon, cand.lat, cand.lon) >= 250)) {
+        alternates.push({ ...cand, label: `ALT ${alternates.length + 1}` });
+      }
+    }
+  }
+  if (alternates.length < 3) {
+    // Only add fallback bearings if OSM scan has not returned enough open clearings
+    const altTemplates = [
+      { brg: 0, dist: 600, slope: 1.8 }, { brg: 60, dist: 1200, slope: 1.4 },
+      { brg: 120, dist: 1900, slope: 1.0 }, { brg: 210, dist: 2600, slope: 1.5 },
+      { brg: 280, dist: 3400, slope: 1.9 }, { brg: 330, dist: 4200, slope: 2.2 }
+    ];
+    for (const t of altTemplates) {
+      if (alternates.length >= 6) break;
+      const [la, lo] = offsetLatLon(s.dip_lat, s.dip_lon, t.brg, t.dist);
+      alternates.push(scoreCandidate(`ALT ${alternates.length + 1}`, la, lo, t.dist, t.slope, null));
+    }
+  }
 
   // Classify OSM hazards along exit-to-DIP trajectory
   const fullJumpPath = [...ffPath, ...cdPath];
@@ -893,7 +935,14 @@ function renderAll() {
   if (show("hazards")) {
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
     L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, fillColor: color, fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
-    (s.routeHazards || []).slice(0, 40).forEach(h => {
+    const shownHaz = [];
+    const prio = { power: 0, tower: 1, water: 2, wood: 3 };
+    [...(s.routeHazards || [])].sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).forEach(h => {
+      if (shownHaz.length >= 22) return;
+      if (shownHaz.some(x => x.kind === h.kind && haversineM(x.lat, x.lon, h.lat, h.lon) < 350)) return;
+      shownHaz.push(h);
+    });
+    shownHaz.forEach(h => {
       const hCol = h.kind === "power" ? "#ef4444" : h.kind === "water" ? "#3b82f6" : h.kind === "wood" ? "#15803d" : "#f97316";
       const sym = h.kind === "power" ? "⚡" : h.kind === "water" ? "💧" : h.kind === "wood" ? "🌲" : "⚠";
       L.marker([h.lat, h.lon], {
@@ -940,15 +989,16 @@ function renderAll() {
   }
   if (show("alternates")) {
     s.alternates.forEach(a => {
-      const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#22c55e" : "#f59e0b";
-      L.circleMarker([a.lat, a.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: col, fillOpacity: 0.95 })
-        .bindTooltip(`${a.label} (${a.score}% — ${a.hazardNote})`).addTo(overlayGroup);
+      const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : "#f59e0b";
+      L.marker([a.lat, a.lon], {
+        icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
+      }).bindTooltip(`${a.label}: ${a.score}% — ${a.hazardNote}`).addTo(overlayGroup);
       L.marker([a.lat, a.lon], {
         interactive: false,
         icon: L.divIcon({
           className: "",
-          html: `<div style="background:rgba(11,17,23,0.88);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 3px;font-size:8.5px;font-weight:800;white-space:nowrap;transform:translateY(-14px);">${a.label} ${a.grade==="AVOID"?"⚠":`${a.score}%`}</div>`,
-          iconSize: [54, 14], iconAnchor: [27, 7]
+          html: `<div style="background:rgba(11,17,23,0.92);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 4px;font-size:8.5px;font-weight:800;white-space:nowrap;transform:translateY(-15px);">${a.label} ${a.grade==="AVOID"?"✕":`${a.score}%`}</div>`,
+          iconSize: [58, 14], iconAnchor: [29, 7]
         })
       }).addTo(overlayGroup);
     });
@@ -1072,7 +1122,13 @@ function renderConsole(s) {
       ${bar("Weather Risk", s.wxRisk, s.wxRisk >= 65 ? "bg-rose-500" : s.wxRisk >= 40 ? "bg-amber-500" : "bg-emerald-500")}
       ${bar("Terrain Risk", s.terrainRisk, s.terrainRisk >= 65 ? "bg-rose-500" : s.terrainRisk >= 40 ? "bg-amber-500" : "bg-emerald-500")}
       ${bar("Composite Mission Risk", s.compositeRisk, s.compositeRisk >= 68 ? "bg-rose-500" : s.compositeRisk >= 42 ? "bg-amber-500" : "bg-emerald-500")}
-      <div class="pt-1 text-[11px] text-slate-300">Peak Wind: <strong>${s.maxSpd} kt</strong> · Max Shear: <strong>${Math.round(s.maxShear)}°</strong> · DIP Slope: <strong>${(state.dip_slope_deg||0).toFixed(1)}°</strong></div>
+      <div class="pt-1 border-t border-[#1d2b3a] space-y-1 text-[10.5px]">
+        <div class="font-bold ${s.goStatus==='GO'?'text-emerald-400':s.goStatus==='CAUTION'?'text-amber-400':'text-rose-400'}">Why ${s.goStatus}?</div>
+        <div class="text-slate-300">• <strong>Weather (${s.wxRisk}/100):</strong> Peak wind <strong>${s.maxSpd} kt</strong> (${Math.round(s.maxSpd*2.1)} pts; ≥28 kt = NO-GO, ≥20 kt = CAUTION) + max directional shear <strong>${Math.round(s.maxShear)}°</strong> (${Math.round(s.maxShear*0.65)} pts; ≥70° = Red, ≥45° = Amber).</div>
+        <div class="text-slate-300">• <strong>Terrain (${s.terrainRisk}/100):</strong> DIP slope <strong>${(state.dip_slope_deg||0).toFixed(1)}°</strong> (${Math.round((state.dip_slope_deg||0)*8)} pts) + DIP grade <strong>${state.dip_grade}</strong>.</div>
+        <div class="text-slate-300">• <strong>Route Hazards:</strong> ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='power').length} power, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='water').length} water, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='tower').length} tower, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='wood').length} wooded within 650m of path.</div>
+        <div class="text-slate-400">• <strong>Rule:</strong> Composite = 60% Weather + 40% Terrain. ≥68 or any Red trigger = <strong>NO-GO</strong>; ≥42 or any Amber trigger = <strong>CAUTION</strong>; otherwise <strong>GO</strong>.</div>
+      </div>
     </div>`;
 
   // Alternates Compare
@@ -1136,6 +1192,16 @@ function renderConsole(s) {
 // ==================== LIVE OPEN-METEO WEATHER FETCH ====================
 async function fetchOpenMeteo() {
   const model = document.getElementById("sel-wx-model").value;
+  if (model === "mark_schulze") {
+    const link = `https://www.markschulze.net/winds/winds.php?lat=${state.dip_lat.toFixed(4)}&lon=${state.dip_lon.toFixed(4)}&hourOffset=0&referrer=FusionAMP`;
+    document.getElementById("link-mark-schulze").href = link;
+    document.getElementById("ms-helper").classList.remove("hidden");
+    document.getElementById("wind-import-box").classList.remove("hidden");
+    document.getElementById("wind-model-status").textContent = "Copy table → Paste CSV";
+    showToast("Open Mark Schulze link & paste winds");
+    return;
+  }
+  document.getElementById("ms-helper").classList.add("hidden");
   const st = document.getElementById("wind-model-status");
   st.textContent = "Fetching…";
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${state.dip_lat.toFixed(4)}&longitude=${state.dip_lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m&hourly=wind_speed_10m,wind_direction_10m,wind_speed_80m,wind_direction_80m,wind_speed_120m,wind_direction_120m,wind_speed_925hPa,wind_direction_925hPa,wind_speed_850hPa,wind_direction_850hPa,wind_speed_700hPa,wind_direction_700hPa,wind_speed_500hPa,wind_direction_500hPa&wind_speed_unit=kn&models=${model}&forecast_days=1`;
@@ -1171,7 +1237,14 @@ function updateGpsMap() {
   if (gpsTrack.length > 1) L.polyline(gpsTrack, { color: "#10b981", weight: 2.5, opacity: 0.9 }).addTo(gpsGroup);
   if (gpsLastFix) {
     L.circle([gpsLastFix.lat, gpsLastFix.lon], { radius: Math.max(5, gpsLastFix.acc || 10), color: "#10b981", weight: 1, fillOpacity: 0.14 }).addTo(gpsGroup);
-    L.circleMarker([gpsLastFix.lat, gpsLastFix.lon], { radius: 6, color: "#fff", weight: 2, fillColor: "#10b981", fillOpacity: 1 }).addTo(gpsGroup);
+    L.marker([gpsLastFix.lat, gpsLastFix.lon], {
+      zIndexOffset: 900,
+      icon: L.divIcon({ className: "", html: `<div class="gps-pulse"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] })
+    }).bindTooltip("Your GPS Position").addTo(gpsGroup);
+    L.marker([gpsLastFix.lat, gpsLastFix.lon], {
+      interactive: false, zIndexOffset: 899,
+      icon: L.divIcon({ className: "", html: `<div style="background:#0369a1;color:#fff;border:1px solid #fff;border-radius:4px;padding:0 4px;font-size:8.5px;font-weight:800;transform:translateY(14px);">GPS</div>`, iconSize: [28, 12], iconAnchor: [14, 6] })
+    }).addTo(gpsGroup);
     if (gpsLastFix.hdg && gpsLastFix.spd > 0.5) {
       const tip = offsetLatLon(gpsLastFix.lat, gpsLastFix.lon, gpsLastFix.hdg, Math.max(100, gpsLastFix.spd * 25));
       L.polyline([[gpsLastFix.lat, gpsLastFix.lon], tip], { color: "#34d399", weight: 2.5 }).addTo(gpsGroup);
@@ -1395,6 +1468,19 @@ document.getElementById("btn-panel-size").addEventListener("click", () => {
   else if (panelMode === "full") { panelMode = "min"; p.style.height = "58px"; l.textContent = "Open"; ic.setAttribute("data-lucide", "chevrons-up"); }
   else { panelMode = "split"; p.style.height = "45dvh"; l.textContent = "Full"; ic.setAttribute("data-lucide", "chevrons-up"); }
   lucide.createIcons(); setTimeout(() => map.invalidateSize(), 260);
+});
+
+
+document.getElementById("sel-wx-model").addEventListener("change", (e) => {
+  const isMs = e.target.value === "mark_schulze";
+  document.getElementById("ms-helper").classList.toggle("hidden", !isMs);
+  if (isMs) {
+    document.getElementById("link-mark-schulze").href = `https://www.markschulze.net/winds/winds.php?lat=${state.dip_lat.toFixed(4)}&lon=${state.dip_lon.toFixed(4)}&hourOffset=0&referrer=FusionAMP`;
+  }
+});
+document.getElementById("badge-gonogo").addEventListener("click", () => {
+  document.querySelector('[data-tab="console"]').click();
+  document.querySelector('[data-sub="risk"]').click();
 });
 
 // ==================== INIT ====================

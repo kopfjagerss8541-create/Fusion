@@ -1,4 +1,4 @@
-const CACHE_NAME = "fusion-amp-pwa-v4";
+const CACHE_NAME = "fusion-amp-pwa-v5";
 const CORE_ASSETS = [
   "./",
   "./index.html",
