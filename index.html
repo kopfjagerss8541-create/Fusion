@@ -148,17 +148,24 @@
 
         <!-- ==================== MISSION TAB ==================== -->
         <section id="tab-mission" class="tab-pane space-y-2.5">
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-3 gap-1.5">
             <div>
-              <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Mission Name</label>
-              <input id="inp-name" type="text" class="w-full" />
+              <label class="block text-[9px] uppercase text-slate-400 mb-0.5">Mission Name</label>
+              <input id="inp-name" type="text" class="w-full text-[11px]" />
             </div>
             <div>
-              <label class="block text-[10px] uppercase text-slate-400 mb-0.5">Jump Profile</label>
-              <select id="inp-jump-type" class="w-full">
+              <label class="block text-[9px] uppercase text-slate-400 mb-0.5">Jump Profile</label>
+              <select id="inp-jump-type" class="w-full text-[11px]">
                 <option value="HALO">HALO</option>
                 <option value="HAHO">HAHO</option>
                 <option value="STATIC">Static Line</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[9px] uppercase text-slate-400 mb-0.5">Doctrine Mode</label>
+              <select id="inp-mission-mode" class="w-full text-[11px]">
+                <option value="TRAINING">Training</option>
+                <option value="COMBAT">Combat</option>
               </select>
             </div>
           </div>
@@ -408,6 +415,7 @@
 const DEFAULT_MISSION = {
   mission_name: "Fusion Mission",
   jump_type: "HALO",
+  mission_mode: "TRAINING",
   dip_lat: 35.25986279672295,
   dip_lon: -79.27420486809481,
   original_dip_lat: 35.25986279672295,
@@ -931,11 +939,14 @@ function computeMissionAnalysis(s) {
   const trackEnd = offsetLatLon(prpLat, prpLon, hdgTrue, Math.max(300, tasMps * 10));
 
   // Alternate DZs: prioritize REAL OSM open landing zones (grass/meadow/farmland/pitch/airfield) screened against hazards
+  const isTraining = (s.mission_mode || "TRAINING") === "TRAINING";
+  const powerBufM = isTraining ? 1000 : 350;
+  const waterBufM = isTraining ? 1000 : 250;
   const scoreCandidate = (label, lat, lon, dist, slope, srcType) => {
-    const nearbyPower = osmHazards.filter(h => h.kind === "power" && haversineM(lat, lon, h.lat, h.lon) <= 350);
-    const nearbyWater = osmHazards.filter(h => h.kind === "water" && haversineM(lat, lon, h.lat, h.lon) <= 250);
+    const nearbyPower = osmHazards.filter(h => h.kind === "power" && haversineM(lat, lon, h.lat, h.lon) <= powerBufM);
+    const nearbyWater = osmHazards.filter(h => h.kind === "water" && haversineM(lat, lon, h.lat, h.lon) <= waterBufM);
     const nearbyWood  = osmHazards.filter(h => h.kind === "wood"  && haversineM(lat, lon, h.lat, h.lon) <= 220);
-    const nearbyTower = osmHazards.filter(h => h.kind === "tower" && haversineM(lat, lon, h.lat, h.lon) <= 280);
+    const nearbyTower = osmHazards.filter(h => h.kind === "tower" && haversineM(lat, lon, h.lat, h.lon) <= 300);
     const realSlope = liveSlopes[label] !== undefined ? liveSlopes[label] : slope;
     const elev = liveElevations[label] ?? Math.round(s.dip_elev_m || 136);
     // Find nearest mapped surface/vegetation polygon within 450m
@@ -1018,10 +1029,29 @@ function computeMissionAnalysis(s) {
   if (maxSpd >= 28) warnings.push({ sev: "red", title: "High winds aloft", detail: `Peak layer wind ${maxSpd} kt exceeds conservative threshold.` });
   else if (maxSpd >= 20) warnings.push({ sev: "amber", title: "Elevated winds aloft", detail: `Peak layer wind ${maxSpd} kt — verify penetration.` });
 
-  const wxRisk = Math.min(100, Math.round(maxSpd * 2.1 + maxShear * 0.65));
-  const terrainRisk = Math.min(100, Math.round((s.dip_slope_deg || 2.86) * 8 + (s.dip_grade === "Poor" ? 40 : s.dip_grade === "Marginal" ? 20 : 8)));
+  const lowLayer = sortedW[0] || { speed_kt: 0, alt_ft_agl: 0 };
+  const sfcWindKt = lowLayer.speed_kt || 0;
+  const landLimitKt = isTraining ? 18 : 25;
+  const dipPower1km = osmHazards.filter(h => h.kind === "power" && haversineM(s.dip_lat, s.dip_lon, h.lat, h.lon) <= 1000).length;
+  const dipWater1km = osmHazards.filter(h => h.kind === "water" && haversineM(s.dip_lat, s.dip_lon, h.lat, h.lon) <= 1000).length;
+  let reqDzText = "50 m × 100 m (or 50 m rad) MFF rec.";
+  if (s.jump_type === "STATIC") {
+    const extraFt = Math.max(0, (Number(s.exit_alt_ft_agl) || 1000) - 1000);
+    const addAltM = Math.round((extraFt / 100) * 28);
+    const wM = 549 + addAltM;
+    const lM = 549 + addAltM + Math.max(0, (parseInt(s.jumpers_per_stick) || 1) - 1) * 69;
+    reqDzText = `${wM} m × ${lM} m (SL Day min, DAFMAN 13-217)`;
+  }
+  const wxLimitHit = sfcWindKt > landLimitKt;
+  if (wxLimitHit) {
+    warnings.push({ sev: isTraining ? "red" : "amber", title: "Surface/Land wind limit", detail: `Lowest layer ${sfcWindKt} kt exceeds ${landLimitKt} kt ${isTraining ? "Training" : "Combat"} threshold.` });
+  }
+  const wxRisk = Math.min(100, Math.round(maxSpd * 2.1 + maxShear * 0.65 + (wxLimitHit ? 15 : 0)));
+  const hazPenalty = (dipPower1km > 0 && isTraining ? 18 : 0) + (dipWater1km > 0 && isTraining ? 12 : 0);
+  const terrainRisk = Math.min(100, Math.round((s.dip_slope_deg || 2.86) * 8 + (s.dip_grade === "Poor" ? 40 : s.dip_grade === "Marginal" ? 20 : 8) + hazPenalty));
   const compositeRisk = Math.round(wxRisk * 0.6 + terrainRisk * 0.4);
-  const goStatus = compositeRisk >= 68 || warnings.some(w => w.sev === "red") ? "NO-GO" : (compositeRisk >= 42 || warnings.length ? "CAUTION" : "GO");
+  const noGoCutoff = isTraining ? 65 : 80;
+  const goStatus = compositeRisk >= noGoCutoff || warnings.some(w => w.sev === "red") ? "NO-GO" : (compositeRisk >= 42 || warnings.length ? "CAUTION" : "GO");
 
   return {
     hdgTrue, revHdg, ffDir, ffDriftM, cdDir, cdDriftM, cdNm,
@@ -1034,7 +1064,7 @@ function computeMissionAnalysis(s) {
     ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
     cdPath: cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]],
     sticks, routeWps, routeTotalM, alternates,
-    warnings, maxShear, maxSpd, wxRisk, terrainRisk, compositeRisk, goStatus
+    warnings, maxShear, maxSpd, sfcWindKt, landLimitKt, dipPower1km, dipWater1km, reqDzText, isTraining, noGoCutoff, wxRisk, terrainRisk, compositeRisk, goStatus
   };
 }
 
@@ -1331,7 +1361,13 @@ function renderConsole(s) {
         <div class="text-slate-300">• <strong>Weather (${s.wxRisk}/100):</strong> Peak wind <strong>${s.maxSpd} kt</strong> (${Math.round(s.maxSpd*2.1)} pts; ≥28 kt = NO-GO, ≥20 kt = CAUTION) + max directional shear <strong>${Math.round(s.maxShear)}°</strong> (${Math.round(s.maxShear*0.65)} pts; ≥70° = Red, ≥45° = Amber).</div>
         <div class="text-slate-300">• <strong>Terrain (${s.terrainRisk}/100):</strong> DIP slope <strong>${(state.dip_slope_deg||0).toFixed(1)}°</strong> (${Math.round((state.dip_slope_deg||0)*8)} pts) + DIP grade <strong>${state.dip_grade}</strong>.</div>
         <div class="text-slate-300">• <strong>Route Hazards:</strong> ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='power').length} power, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='water').length} water, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='tower').length} tower, ${s.routeHazards.filter(h=>h.alongRoute && h.kind==='wood').length} wooded within 650m of path.</div>
-        <div class="text-slate-400">• <strong>Rule:</strong> Composite = 60% Weather + 40% Terrain. ≥68 or any Red trigger = <strong>NO-GO</strong>; ≥42 or any Amber trigger = <strong>CAUTION</strong>; otherwise <strong>GO</strong>.</div>
+        <div class="pt-1 border-t border-[#1d2b3a] text-[10px] space-y-0.5 text-slate-300">
+          <div class="font-bold text-sky-400">DAFMAN 13-217 / ATP 3-18.11 (${s.isTraining ? "TRAINING" : "COMBAT"})</div>
+          <div>• <strong>DZ Size:</strong> ${s.reqDzText}</div>
+          <div>• <strong>Sfc/Land Wind:</strong> ${s.sfcWindKt} kt vs ${s.landLimitKt} kt limit (${s.sfcWindKt<=s.landLimitKt?'PASS':'EXCEEDS'})</div>
+          <div>• <strong>1,000 m Buffers (PI):</strong> ${s.dipPower1km} power, ${s.dipWater1km} water ${s.dipPower1km>0?'— de-energize NLT TOT-15':''}</div>
+          <div>• <strong>Thresholds:</strong> ≥${s.noGoCutoff} or Red trigger = <strong>NO-GO</strong>; ≥42 or Amber = <strong>CAUTION</strong></div>
+        </div>
       </div>
     </div>`;
 
@@ -1513,6 +1549,7 @@ function syncInputs() {
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
   set("inp-name", state.mission_name);
   set("inp-jump-type", state.jump_type);
+  set("inp-mission-mode", state.mission_mode || "TRAINING");
   set("inp-dip-mgrs", MGRS.toMGRS(state.dip_lat, state.dip_lon));
   set("inp-dip-lat", Number(state.dip_lat).toFixed(6));
   set("inp-dip-lon", Number(state.dip_lon).toFixed(6));
@@ -1599,6 +1636,7 @@ const bindNum = (id, key) => document.getElementById(id).addEventListener("input
 });
 document.getElementById("inp-name").addEventListener("input", e => { state.mission_name = e.target.value; saveState(); });
 document.getElementById("inp-jump-type").addEventListener("change", e => { state.jump_type = e.target.value; saveState(); renderAll(); });
+document.getElementById("inp-mission-mode").addEventListener("change", e => { state.mission_mode = e.target.value; saveState(); renderAll(); showToast(`Mode: ${e.target.value}`); });
 document.getElementById("inp-route-wps").addEventListener("input", e => { state.route_waypoints_text = e.target.value; saveState(); renderAll(); });
 bindNum("inp-dip-lat", "dip_lat"); bindNum("inp-dip-lon", "dip_lon");
 bindNum("inp-exit-alt", "exit_alt_ft_agl"); bindNum("inp-open-alt", "open_alt_ft_agl");
