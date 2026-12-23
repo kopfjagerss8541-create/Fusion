@@ -272,7 +272,7 @@
               <button id="btn-fetch-wx" class="px-3 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs shrink-0">Fetch</button>
             </div>
             <div id="ms-helper" class="hidden pt-1 border-t border-[#1d2b3a] flex items-center justify-between gap-2 text-[10px] text-slate-300">
-              <span>Mark Schulze blocks direct browser CORS fetch. Open your DIP forecast, copy the table, and tap <strong>Paste CSV</strong>.</span>
+              <span>Tap <strong>Fetch</strong> to auto-load, or tap <strong>Open Site</strong> → Select All → Copy JSON → paste below.</span>
               <button id="link-mark-schulze" type="button" class="px-2.5 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold shrink-0">Open Site</button>
             </div>
           </div>
@@ -296,7 +296,7 @@
           </div>
 
           <div id="wind-import-box" class="hidden p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
-            <label class="block text-[10px] text-slate-400">Paste Mark Schulze / CSV: <code class="text-sky-300">alt_ft, dir_from_deg, speed_kt</code></label>
+            <label class="block text-[10px] text-slate-400">Paste <strong>Mark Schulze JSON</strong> or CSV (<code class="text-sky-300">alt_ft, dir_from_deg, speed_kt</code>)</label>
             <textarea id="inp-wind-paste" rows="4" class="w-full font-mono text-xs" placeholder="10000, 248, 14&#10;8000, 255, 14"></textarea>
             <div class="flex justify-end gap-1.5">
               <button id="btn-wind-paste-cancel" class="px-2.5 py-1 rounded-lg bg-[#16212e] text-xs text-slate-300">Cancel</button>
@@ -2009,16 +2009,52 @@ function renderConsole(s) {
 }
 
 // ==================== LIVE OPEN-METEO WEATHER FETCH ====================
+function parseMarkSchulzeJson(data) {
+  if (!data || typeof data !== "object") return [];
+  const alts = Array.isArray(data.altFt) ? data.altFt : (Array.isArray(data.altFtRaw) ? data.altFtRaw : []);
+  const dirs = data.direction || data.directionRaw || {};
+  const spds = data.speed || data.speedRaw || {};
+  const maxAlt = Math.max((Number(state.exit_alt_ft_agl) || 10000) + 2000, 12000);
+  const out = [];
+  for (const a of alts) {
+    const alt = Number(a);
+    if (!Number.isFinite(alt) || alt < 0 || alt > maxAlt) continue;
+    const k = String(a);
+    const d = Number(dirs[k]);
+    const sp = Number(spds[k]);
+    if (Number.isFinite(d) && Number.isFinite(sp)) {
+      out.push({ alt_ft_agl: Math.round(alt), dir_from_deg: ((Math.round(d) % 360) + 360) % 360, speed_kt: Math.max(0, Math.round(sp)) });
+    }
+  }
+  return out;
+}
+
 async function fetchOpenMeteo() {
   const model = document.getElementById("sel-wx-model").value;
   if (model === "mark_schulze") {
     const link = `https://www.markschulze.net/winds/winds.php?lat=${state.dip_lat.toFixed(4)}&lon=${state.dip_lon.toFixed(4)}&hourOffset=0&referrer=FusionAMP`;
     document.getElementById("link-mark-schulze").dataset.url = link;
     document.getElementById("ms-helper").classList.remove("hidden");
-    document.getElementById("wind-import-box").classList.remove("hidden");
-    document.getElementById("wind-model-status").textContent = "Copy table → Paste CSV";
-    showToast("Open Mark Schulze link & paste winds");
-    return;
+    const st = document.getElementById("wind-model-status");
+    st.textContent = "Fetching Mark Schulze…";
+    try {
+      const r = await fetch(link);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      const parsed = parseMarkSchulzeJson(data);
+      if (!parsed.length) throw new Error("No wind layers in JSON");
+      state.wind_layers = parsed;
+      document.getElementById("wind-import-box").classList.add("hidden");
+      saveState(); renderAll();
+      st.textContent = `Mark Schulze (${parsed.length} layers)`;
+      showToast(`Loaded ${parsed.length} Mark Schulze layers`);
+      return;
+    } catch (e) {
+      document.getElementById("wind-import-box").classList.remove("hidden");
+      st.textContent = "Open Site → Copy JSON → Paste";
+      showToast("Tap Open Site, Copy JSON & Paste");
+      return;
+    }
   }
   document.getElementById("ms-helper").classList.add("hidden");
   const st = document.getElementById("wind-model-status");
@@ -2271,11 +2307,22 @@ document.getElementById("btn-add-wind").addEventListener("click", () => { state.
 document.getElementById("btn-import-winds").addEventListener("click", () => document.getElementById("wind-import-box").classList.toggle("hidden"));
 document.getElementById("btn-wind-paste-cancel").addEventListener("click", () => document.getElementById("wind-import-box").classList.add("hidden"));
 document.getElementById("btn-wind-paste-apply").addEventListener("click", () => {
-  const parsed = document.getElementById("inp-wind-paste").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
-    const p = l.split(/[,\s;]+/).map(Number);
-    return p.length >= 3 && p.every(Number.isFinite) ? { alt_ft_agl: p[0], dir_from_deg: ((p[1]%360)+360)%360, speed_kt: Math.max(0, p[2]) } : null;
-  }).filter(Boolean);
-  if (!parsed.length) { showToast("No valid rows"); return; }
+  const raw = document.getElementById("inp-wind-paste").value.trim();
+  let parsed = [];
+  if (raw.startsWith("{")) {
+    try {
+      parsed = parseMarkSchulzeJson(JSON.parse(raw));
+    } catch (e) {
+      showToast("Invalid Mark Schulze JSON");
+      return;
+    }
+  } else {
+    parsed = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+      const p = l.split(/[,\s;]+/).map(Number);
+      return p.length >= 3 && p.every(Number.isFinite) ? { alt_ft_agl: p[0], dir_from_deg: ((p[1]%360)+360)%360, speed_kt: Math.max(0, p[2]) } : null;
+    }).filter(Boolean);
+  }
+  if (!parsed.length) { showToast("No valid rows or JSON layers"); return; }
   state.wind_layers = parsed; document.getElementById("wind-import-box").classList.add("hidden"); saveState(); renderAll(); showToast(`Loaded ${parsed.length} layers`);
 });
 document.getElementById("btn-export-kml").addEventListener("click", () => {
