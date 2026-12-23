@@ -1578,21 +1578,25 @@ function renderAll() {
     const altDW = Math.round(Number(state.lp_alt_dw_ft) || 1000);
     const altBase = Math.round(Number(state.lp_alt_base_ft) || 600);
     const altFinal = Math.round(Number(state.lp_alt_final_ft) || 300);
-    const turnPin = (pt, txt, col) => {
-      L.circleMarker(pt, { radius: 4, color: "#0b1117", weight: 1.5, fillColor: col, fillOpacity: 1 }).addTo(overlayGroup);
+    const turnPin = (pt, txt, col, title, badge, detail) => {
+      const openTurn = () => openAerialView({
+        title, badge, lat: pt[0], lon: pt[1],
+        detailsHtml: `<div>${detail}</div><div>Surface Wind: <strong>${Math.round(intoWind)}° / ${Math.round(sWind.speed_kt || 0)} kt</strong></div>`
+      });
+      L.circleMarker(pt, { radius: 5, color: "#0b1117", weight: 1.5, fillColor: col, fillOpacity: 1 })
+        .on("click", openTurn).addTo(overlayGroup);
       L.marker(pt, {
-        interactive: false,
         icon: L.divIcon({
           className: "",
-          html: `<div style="background:rgba(15,23,42,0.94);border:1px solid ${col};color:#fff;border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;font-family:monospace;white-space:nowrap;transform:translateY(-13px);">${txt}</div>`,
-          iconSize: [50, 14], iconAnchor: [25, 7]
+          html: `<div style="background:rgba(15,23,42,0.94);border:1px solid ${col};color:#fff;border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;font-family:monospace;white-space:nowrap;transform:translateY(-13px);cursor:pointer;">${txt}</div>`,
+          iconSize: [52, 14], iconAnchor: [26, 7]
         })
-      }).addTo(overlayGroup);
+      }).on("click", openTurn).addTo(overlayGroup);
     };
 
     if (lpMode === "straight_in") {
       L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(overlayGroup);
-      turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
+      turnPin(finalStart, `${altFinal} ft`, "#f0abfc", "Straight-In Final Entry", "FINAL", `Alt: <strong>${altFinal} ft AGL</strong> · Final Leg: <strong>${fmtShort(finalStartDist)}</strong>`);
       legLabel(finalStart, [s.dip.lat, s.dip.lon], `FINAL ${fmtShort(finalStartDist)}`, "#f0abfc");
     } else {
       // Left-hand pattern: base turns LEFT onto final => downwind is to the LEFT of final when looking into wind
@@ -1607,9 +1611,9 @@ function renderAll() {
       L.polyline([baseStart, finalStart], { color: "#d946ef", weight: 3, dashArray: "4 4", opacity: 0.92 }).addTo(overlayGroup);
       L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#f0abfc", weight: 3.8, opacity: 0.98 }).addTo(overlayGroup);
 
-      turnPin(dwStart, `${altDW} ft`, "#c084fc");
-      turnPin(baseStart, `${altBase} ft`, "#e879f9");
-      turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
+      turnPin(dwStart, `${altDW} ft`, "#c084fc", `Downwind Entry (${turnTag})`, "DW", `Alt: <strong>${altDW} ft AGL</strong> · Downwind Leg: <strong>${fmtShort(downwindLenM)}</strong>`);
+      turnPin(baseStart, `${altBase} ft`, "#e879f9", `Base Turn (${turnTag})`, "BASE", `Alt: <strong>${altBase} ft AGL</strong> · Base Leg: <strong>${fmtShort(baseLenM)}</strong>`);
+      turnPin(finalStart, `${altFinal} ft`, "#f0abfc", `Final Turn (${turnTag})`, "FINAL", `Alt: <strong>${altFinal} ft AGL</strong> · Final Leg: <strong>${fmtShort(finalStartDist)}</strong>`);
 
       legLabel(dwStart, baseStart, `DW (${turnTag}) ${fmtShort(downwindLenM)}`, "#c084fc");
       legLabel(baseStart, finalStart, `BASE (${turnTag}) ${fmtShort(baseLenM)}`, "#e879f9");
