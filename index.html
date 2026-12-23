@@ -790,7 +790,9 @@ async function analyzeTerrainAndHazards() {
     way["power"~"line|minor_line"](${bbox});
     node["power"~"substation|tower"](${bbox});
     way["power"="substation"](${bbox});
-    node["man_made"~"tower|mast"](${bbox});
+    node["man_made"~"tower|mast|radar"](${bbox});
+    node["military"~"radar|bunker|danger_area"](${bbox});
+    way["military"~"airfield|range|danger_area|radar|bunker|barracks|training_area"](${bbox});
     way["natural"~"water|wood|grassland|scrub|heath|sand|bare_rock|wetland"](${bbox});
     way["landuse"~"forest|grass|meadow|farmland|orchard|vineyard|recreation_ground|residential|commercial|industrial|military"](${bbox});
     way["leisure"~"pitch|park"](${bbox});
@@ -851,6 +853,7 @@ async function analyzeTerrainAndHazards() {
       else if (t.power === "line" || t.power === "minor_line" || t.power === "tower") feats.push({ kind: "power", label: t.power === "tower" ? "Power Tower" : "Power Line", lat, lon });
       else if (t.natural === "water") feats.push({ kind: "water", label: t.name || "Water", lat, lon });
       else if (t.natural === "wood" || t.landuse === "forest") feats.push({ kind: "wood", label: t.name || "Forest", lat, lon });
+      else if (t.man_made === "radar" || t.military) feats.push({ kind: "military", label: t.name || (t.man_made === "radar" ? "Radar Site" : `Mil: ${t.military}`), lat, lon });
       else if (t.man_made === "tower" || t.man_made === "mast") feats.push({ kind: "tower", label: t.name || "Tower", lat, lon });
       else if (t.highway) feats.push({ kind: "road", label: t.name || "Roadway", lat, lon });
     }
@@ -1251,6 +1254,8 @@ function computeMissionAnalysis(s) {
     if (nearbyRoad.length)  { penalty += 48; flags.push(`Roadway ≤110m (${nearbyRoad.length})`); }
     if (nearbyWood.length)  { penalty += 24; flags.push(`Woods (${nearbyWood.length})`); }
     if (nearbyTower.length) { penalty += 22; flags.push(`Tower (${nearbyTower.length})`); }
+    const nearbyThreat = (state.custom_threats || []).filter(th => haversineM(lat, lon, th.lat, th.lon) <= (Number(th.radius_m) || 1000));
+    if (nearbyThreat.length) { penalty += 55; flags.push(`Threat: ${nearbyThreat[0].type}`); }
     if (sat && !sat.isWater) {
       if (sat.isPaved) { penalty += 48; flags.push(`Paved/Road ${sat.pavedPct}%`); }
       if (sat.treePct >= 35) { penalty += 42; flags.push(`Dense Canopy ${sat.treePct}%`); }
@@ -1267,7 +1272,7 @@ function computeMissionAnalysis(s) {
       : (flags.length ? flags.join(", ") : (sat && sat.openPct >= 55 ? `Open Field (${sat.openPct}% Sat)` : (srcType ? `Open ${srcType}` : "Verify Aerial")));
     const grade = isUnscanned
       ? "UNSCANNED"
-      : ((isLikelyWater || nearbyPower.length || nearbyWater.length || nearbyRoad.length || (sat && (sat.isPaved || sat.treePct >= 35)) || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal"));
+      : ((isLikelyWater || nearbyPower.length || nearbyWater.length || nearbyRoad.length || nearbyThreat.length || (sat && (sat.isPaved || sat.treePct >= 35)) || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal"));
     return { label, lat, lon, dist, slope: realSlope, elev, composition, vegetation, score, grade, hazardNote, srcType: srcType || (isUnscanned ? "Unscanned Bearing" : "Grid Fallback") };
   };
 
@@ -1466,15 +1471,15 @@ function renderAll() {
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
     L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, fillColor: color, fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
     const shownHaz = [];
-    const prio = { power: 0, tower: 1, water: 2, wood: 3 };
+    const prio = { military: 0, power: 1, tower: 2, water: 3, wood: 4 };
     [...(s.routeHazards || [])].filter(h => h.kind !== "road").sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).forEach(h => {
       if (shownHaz.length >= 22) return;
       if (shownHaz.some(x => x.kind === h.kind && haversineM(x.lat, x.lon, h.lat, h.lon) < 350)) return;
       shownHaz.push(h);
     });
     shownHaz.forEach(h => {
-      const hCol = h.kind === "power" ? "#ef4444" : h.kind === "water" ? "#3b82f6" : h.kind === "wood" ? "#15803d" : "#f97316";
-      const sym = h.kind === "power" ? "⚡" : h.kind === "water" ? "💧" : h.kind === "wood" ? "🌲" : "⚠";
+      const hCol = h.kind === "military" ? "#dc2626" : h.kind === "power" ? "#ef4444" : h.kind === "water" ? "#3b82f6" : h.kind === "wood" ? "#15803d" : "#f97316";
+      const sym = h.kind === "military" ? "🎯" : h.kind === "power" ? "⚡" : h.kind === "water" ? "💧" : h.kind === "wood" ? "🌲" : "⚠";
       L.marker([h.lat, h.lon], {
         icon: L.divIcon({
           className: "",
@@ -1482,6 +1487,27 @@ function renderAll() {
           iconSize: [70, 16], iconAnchor: [35, 8]
         })
       }).on("click", () => openAerialView({ title: h.label, badge: h.kind.toUpperCase(), lat: h.lat, lon: h.lon, detailsHtml: `<div><strong>Type:</strong> ${h.kind} · <strong>Dist from path:</strong> ${fmtShort(h.distRoute)}</div><div>Verify clearance and surrounding obstacles on aerial view.</div>` })).addTo(overlayGroup);
+    });
+  }
+  // Custom Tactical Threat Rings (AAA / SAM / MANPADS / Radar / No-Go Zone)
+  if ((state.custom_threats || []).length && !cleanMode) {
+    (state.custom_threats || []).forEach(th => {
+      const rM = Math.max(50, Number(th.radius_m) || 1000);
+      const col = th.type === "No-Go Zone" ? "#f97316" : "#ef4444";
+      L.circle([th.lat, th.lon], {
+        radius: rM, color: col, weight: 2, dashArray: "6 5",
+        fillColor: col, fillOpacity: 0.14, interactive: false
+      }).addTo(overlayGroup);
+      L.marker([th.lat, th.lon], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(127,29,29,0.92);border:1.5px solid ${col};color:#fff;border-radius:5px;padding:1px 5px;font-size:8.5px;font-weight:800;white-space:nowrap;cursor:pointer;">🎯 ${th.type}: ${th.name} (${fmtShort(rM)})</div>`,
+          iconSize: [110, 16], iconAnchor: [55, 8]
+        })
+      }).on("click", () => openAerialView({
+        title: `${th.type} — ${th.name}`, badge: "THREAT", lat: th.lat, lon: th.lon,
+        detailsHtml: `<div><strong>Radius:</strong> ${fmtShort(rM)} · <strong>Ceiling:</strong> ${th.ceil_ft || 5000} ft AGL</div><div>Verify standoff clearance and alternate routes.</div>`
+      })).addTo(overlayGroup);
     });
   }
   if (show("flightPath")) { L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(overlayGroup); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(overlayGroup); }
@@ -1841,8 +1867,61 @@ function renderConsole(s) {
       <div class="space-y-1 max-h-40 overflow-y-auto pt-1 border-t border-[#1d2b3a]">
         ${rh.length ? rh.map(h => `<div class="flex justify-between text-[10px]"><span>${h.kind==="power"?"⚡":h.kind==="water"?"💧":h.kind==="wood"?"🌲":"⚠"} ${h.label}</span><span class="font-mono text-slate-400">${fmtShort(h.distRoute)} from path</span></div>`).join("") : `<div class="text-[10px] text-slate-400">No route hazards loaded yet. Tap Scan OSM.</div>`}
       </div>
+    </div>
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-rose-500/35 space-y-2 text-[11px] mt-2">
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-rose-400">Custom Tactical Threats (AAA / SAM / No-Go)</span>
+        <span class="text-[9.5px] font-mono text-slate-400">${(state.custom_threats||[]).length} active</span>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+        <input id="inp-th-name" type="text" placeholder="Threat Name (e.g. Site A)" class="py-1 px-1.5 text-[10.5px]" />
+        <select id="sel-th-type" class="py-1 px-1.5 text-[10.5px]">
+          <option value="AAA">AAA</option>
+          <option value="SAM">SAM</option>
+          <option value="MANPADS">MANPADS</option>
+          <option value="Small Arms">Small Arms</option>
+          <option value="Radar">Radar</option>
+          <option value="No-Go Zone">No-Go Zone</option>
+        </select>
+        <input id="inp-th-mgrs" type="text" placeholder="MGRS (blank = DIP)" class="py-1 px-1.5 font-mono uppercase text-[10.5px]" />
+        <div class="grid grid-cols-2 gap-1">
+          <input id="inp-th-rad" type="number" step="50" min="50" value="1000" title="Radius (m)" placeholder="Rad m" class="py-1 px-1 font-mono text-[10px]" />
+          <input id="inp-th-ceil" type="number" step="500" min="100" value="5000" title="Ceiling (ft AGL)" placeholder="Ceil ft" class="py-1 px-1 font-mono text-[10px]" />
+        </div>
+      </div>
+      <button id="btn-th-add" class="w-full py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 font-bold text-[10.5px]">+ Add Threat Ring</button>
+      <div class="space-y-1 max-h-36 overflow-y-auto pt-1 border-t border-[#1d2b3a]">
+        ${(state.custom_threats||[]).length ? (state.custom_threats||[]).map((th, i) => `
+          <div class="flex items-center justify-between gap-1 text-[10px] bg-[#0a1018] rounded px-1.5 py-1 border border-[#1d2b3a]">
+            <span class="truncate">🎯 <strong>${th.type}</strong> ${th.name} · ${fmtShort(th.radius_m)} / ${th.ceil_ft}'</span>
+            <button data-th-del="${i}" class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[9px] shrink-0">✕</button>
+          </div>
+        `).join("") : `<div class="text-[9.5px] text-slate-400">No custom threats added yet.</div>`}
+      </div>
     </div>`;
   document.getElementById("btn-haz-scan").addEventListener("click", analyzeTerrainAndHazards);
+  document.getElementById("btn-th-add").addEventListener("click", () => {
+    const name = (document.getElementById("inp-th-name").value || "Threat").trim();
+    const type = document.getElementById("sel-th-type").value;
+    const mgrsRaw = (document.getElementById("inp-th-mgrs").value || "").trim().toUpperCase();
+    const radius_m = Math.max(50, Number(document.getElementById("inp-th-rad").value) || 1000);
+    const ceil_ft = Math.max(100, Number(document.getElementById("inp-th-ceil").value) || 5000);
+    let lat = state.dip_lat, lon = state.dip_lon;
+    if (mgrsRaw) {
+      const p = MGRS.toLatLon(mgrsRaw);
+      if (!p) { showToast("Invalid MGRS for threat"); return; }
+      lat = p[0]; lon = p[1];
+    }
+    state.custom_threats = [...(state.custom_threats || []), { name, type, lat, lon, radius_m, ceil_ft }];
+    saveState(); renderAll(); showToast(`Added ${type}: ${name}`);
+  });
+  document.querySelectorAll("[data-th-del]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-th-del"));
+      state.custom_threats = (state.custom_threats || []).filter((_, i) => i !== idx);
+      saveState(); renderAll(); showToast("Threat removed");
+    });
+  });
 }
 
 // ==================== LIVE OPEN-METEO WEATHER FETCH ====================
