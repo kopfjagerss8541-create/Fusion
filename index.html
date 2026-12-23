@@ -1536,9 +1536,29 @@ function renderAll() {
     const sWind = sSorted[0] || { dir_from_deg: 270, speed_kt: 6 };
     const intoWind = (Number(sWind.dir_from_deg) || 0) % 360; // Final heading (toward DIP)
     const downwindHdg = (intoWind + 180) % 360;                // Downwind heading (with wind)
-    const finalStartDist = lpMode === "straight_in" ? 550 : (lpMode === "mod_rect" ? 260 : 340);
-    const baseLenM = lpMode === "mod_rect" ? 200 : 280;
-    const downwindLenM = lpMode === "mod_rect" ? 460 : 360;
+    // Physics-based leg lengths from canopy airspeed, descent rate (~14 ft/s), surface wind, and chosen turn altitudes
+    const altDW_raw = Math.max(100, Number(state.lp_alt_dw_ft) || 1000);
+    const altBase_raw = Math.max(50, Number(state.lp_alt_base_ft) || 600);
+    const altFinal_raw = Math.max(50, Number(state.lp_alt_final_ft) || 300);
+    const descentFps = 14.0; // typical square military canopy vertical speed
+    const vAirMps = Math.max(4, (Number(state.canopy_forward_speed_kt) || 22.6) * 0.514444);
+    const vWindMps = Math.max(0, (Number(sWind.speed_kt) || 0) * 0.514444);
+
+    // Groundspeeds (m/s)
+    const gsFinal = Math.max(1.5, vAirMps - vWindMps); // into wind
+    const gsBase  = Math.max(1.5, Math.sqrt(Math.max(1.0, vAirMps * vAirMps - Math.min(vWindMps, vAirMps * 0.92) ** 2))); // crabbed crosswind
+    const gsDW    = vAirMps + vWindMps;                // with wind
+
+    // Descent durations (seconds)
+    const tFinal = Math.max(4, altFinal_raw / descentFps);
+    const tBase  = Math.max(3, Math.max(0, altBase_raw - altFinal_raw) / descentFps);
+    const tDW    = Math.max(3, Math.max(0, altDW_raw - altBase_raw) / descentFps);
+
+    // True ground distances (meters)
+    const modScale = lpMode === "mod_rect" ? { dw: 1.25, base: 0.78, fin: 0.85 } : { dw: 1, base: 1, fin: 1 };
+    const finalStartDist = Math.round(gsFinal * tFinal * modScale.fin);
+    const baseLenM       = Math.round(gsBase * tBase * modScale.base);
+    const downwindLenM   = Math.round(gsDW * tDW * modScale.dw);
 
     // Final leg always starts downwind of DIP and flies INTO the wind toward DIP
     const finalStart = offsetLatLon(s.dip.lat, s.dip.lon, downwindHdg, finalStartDist);
@@ -1573,7 +1593,7 @@ function renderAll() {
     if (lpMode === "straight_in") {
       L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(overlayGroup);
       turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
-      legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL (STRAIGHT-IN)", "#f0abfc");
+      legLabel(finalStart, [s.dip.lat, s.dip.lon], `FINAL ${fmtShort(finalStartDist)}`, "#f0abfc");
     } else {
       // Left-hand pattern: base turns LEFT onto final => downwind is to the LEFT of final when looking into wind
       // Right-hand pattern: base turns RIGHT onto final => downwind is to the RIGHT of final when looking into wind
@@ -1591,9 +1611,9 @@ function renderAll() {
       turnPin(baseStart, `${altBase} ft`, "#e879f9");
       turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
 
-      legLabel(dwStart, baseStart, `DOWNWIND (${turnTag})`, "#c084fc");
-      legLabel(baseStart, finalStart, `BASE (${turnTag})`, "#e879f9");
-      legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL", "#f0abfc");
+      legLabel(dwStart, baseStart, `DW (${turnTag}) ${fmtShort(downwindLenM)}`, "#c084fc");
+      legLabel(baseStart, finalStart, `BASE (${turnTag}) ${fmtShort(baseLenM)}`, "#e879f9");
+      legLabel(finalStart, [s.dip.lat, s.dip.lon], `FINAL ${fmtShort(finalStartDist)}`, "#f0abfc");
     }
   }
   if (show("sticks")) {
