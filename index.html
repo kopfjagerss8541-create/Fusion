@@ -458,7 +458,24 @@ let osmStatus = "Not yet analyzed (tap Analyze Terrain & Hazards)";
 let liveElevations = {}; // label -> meters
 let liveSlopes = {};     // label -> degrees (computed from 5-point DEM stencil)
 let elevSourceLabel = "Baseline";
-let liveSoils = {};      // label -> { tex, sand, silt, clay, source }
+let liveSoils = {};
+let lastAnalyzedDip = null; // { lat, lon }
+
+function clearTerrainCacheIfMoved(lat, lon) {
+  if (!lastAnalyzedDip) return;
+  if (haversineM(lastAnalyzedDip.lat, lastAnalyzedDip.lon, lat, lon) > 50) {
+    osmHazards = [];
+    osmOpenZones = [];
+    osmSurfaces = [];
+    liveElevations = {};
+    liveSlopes = {};
+    liveSoils = {};
+    elevSourceLabel = "Unscanned";
+    osmStatus = "DIP moved — tap Scan Hazards to analyze this location";
+    lastAnalyzedDip = null;
+  }
+}
+      // label -> { tex, sand, silt, clay, source }
 
 function classifySoilTexture(sand, silt, clay) {
   // USDA Soil Texture Triangle approximation (percentages 0..100)
@@ -513,6 +530,14 @@ function minDistToPathM(lat, lon, path) {
 async function analyzeTerrainAndHazards() {
   if (osmLoading) return;
   osmLoading = true;
+  osmHazards = [];
+  osmOpenZones = [];
+  osmSurfaces = [];
+  liveElevations = {};
+  liveSlopes = {};
+  liveSoils = {};
+  elevSourceLabel = "Scanning…";
+  lastAnalyzedDip = { lat: state.dip_lat, lon: state.dip_lon };
   osmStatus = "Querying live DEM slope, vegetation, composition & hazards…";
   showToast("Scanning slope, vegetation & hazards…");
   if (lastSolution) renderConsole(lastSolution);
@@ -889,9 +914,12 @@ function computeMissionAnalysis(s) {
       if (d < bestSDist) { bestSDist = d; bestSurf = sf; }
     }
     const soil = liveSoils[label];
-    const composition = soil
-      ? `${soil.tex} (${soil.sand}% Sa / ${soil.silt}% Si / ${soil.clay}% Cl)`
-      : (bestSurf ? bestSurf.comp : "Tap Scan Hazards");
+    const isLikelyWater = nearbyWater.length > 0 || (lastAnalyzedDip && !soil && elev <= 1 && realSlope < 0.2);
+    const composition = isLikelyWater
+      ? "Open Water / Ocean (No Soil)"
+      : (soil
+        ? `${soil.tex} (${soil.sand}% Sa / ${soil.silt}% Si / ${soil.clay}% Cl)`
+        : (bestSurf ? bestSurf.comp : (lastAnalyzedDip ? "No Soil Data (Rock/Ice/Water)" : "Tap Scan Hazards")));
     const vegetation  = bestSurf ? bestSurf.veg  : (srcType ? srcType : "Unmapped");
     let penalty = realSlope * 4.2 + (dist / 1000) * 1.5 + (bestSurf ? bestSurf.sRisk : 0);
     const flags = [];
@@ -903,7 +931,7 @@ function computeMissionAnalysis(s) {
     const bonus = srcType ? 6 : 0;
     const score = Math.max(5, Math.min(99, Math.round(92 + bonus - penalty)));
     const hazardNote = flags.length ? flags.join(", ") : (srcType ? `Open ${srcType}` : "Clear / Sat Verify");
-    const grade = (nearbyPower.length || nearbyWater.length || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal");
+    const grade = (isLikelyWater || nearbyPower.length || nearbyWater.length || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal");
     return { label, lat, lon, dist, slope: realSlope, elev, composition, vegetation, score, grade, hazardNote, srcType: srcType || "Grid Fallback" };
   };
 
@@ -999,6 +1027,7 @@ let dipMarker = L.marker([state.dip_lat, state.dip_lon], { draggable: true, icon
 dipMarker.on("dragend", () => {
   const ll = dipMarker.getLatLng();
   state.dip_lat = ll.lat; state.dip_lon = ll.lng;
+  clearTerrainCacheIfMoved(state.dip_lat, state.dip_lon);
   saveState(); syncInputs(); renderAll();
 });
 map.on("click", (e) => {
@@ -1023,6 +1052,7 @@ function drawGrid(centerLat, centerLon) {
 }
 
 function renderAll() {
+  clearTerrainCacheIfMoved(state.dip_lat, state.dip_lon);
   const s = computeMissionAnalysis(state);
   lastSolution = s;
   dipMarker.setLatLng([state.dip_lat, state.dip_lon]);
@@ -1121,7 +1151,7 @@ function renderAll() {
       const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : "#f59e0b";
       L.marker([a.lat, a.lon], {
         icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
-      }).bindTooltip(`${a.label}: ${a.score}% (${a.grade}) | Slope ${a.slope}° | ${a.composition} / ${a.vegetation} | ${a.hazardNote}`).addTo(overlayGroup);
+      }).bindTooltip(`<div style="font-size:10px;line-height:1.35;max-width:190px;white-space:normal;"><strong>${a.label}: ${a.score}% (${a.grade})</strong><br/>Slope: ${a.slope}° · Elev: ${a.elev}m<br/>Ground: ${a.composition}<br/>Veg: ${a.vegetation}<br/>Check: ${a.hazardNote}</div>`).addTo(overlayGroup);
       L.marker([a.lat, a.lon], {
         interactive: false,
         icon: L.divIcon({
