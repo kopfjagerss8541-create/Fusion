@@ -2230,6 +2230,11 @@ async function downloadOfflineTiles() {
     showToast(`Offline pack complete: ${done - failed}/${total} tiles saved`);
   }
   refreshOfflineTileStats();
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
 }
 
 ["sel-offline-area", "sel-offline-layers", "inp-offline-km", "sel-offline-zmin", "sel-offline-zmax"].forEach(id => {
