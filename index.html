@@ -456,6 +456,8 @@ let osmHazards = [];
 let osmOpenZones = []; // real OSM open clearings: grass, meadow, farmland, pitch, park, aeroway // { kind: "power"|"water"|"wood"|"tower", label, lat, lon, coords?, distToRouteM? }
 let osmStatus = "Not yet analyzed (tap Analyze Terrain & Hazards)";
 let liveElevations = {}; // label -> meters
+let liveSlopes = {};     // label -> degrees (computed from 5-point DEM stencil)
+let osmSurfaces = [];    // { lat, lon, comp, veg, surface, risk }
 let osmLoading = false;
 
 function parseRingTimes(str) {
@@ -479,49 +481,35 @@ function minDistToPathM(lat, lon, path) {
 async function analyzeTerrainAndHazards() {
   if (osmLoading) return;
   osmLoading = true;
-  osmStatus = "Querying live terrain, power lines, water & forest…";
-  showToast("Analyzing terrain & hazards…");
+  osmStatus = "Querying live DEM slope, vegetation, composition & hazards…";
+  showToast("Scanning slope, vegetation & hazards…");
   if (lastSolution) renderConsole(lastSolution);
 
   const s = computeMissionAnalysis(state);
-  const allPts = [s.dip, s.op, s.prp, s.harp, ...s.alternates];
+  const allTargets = [
+    { key: "DIP", lat: s.dip.lat, lon: s.dip.lon },
+    ...s.alternates.map(a => ({ key: a.label, lat: a.lat, lon: a.lon }))
+  ];
   let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-  allPts.forEach(p => {
+  [s.dip, s.op, s.prp, s.harp, ...s.alternates].forEach(p => {
     minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
     minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
   });
-  const pad = 0.015;
+  const pad = 0.018;
   const bbox = `${(minLat - pad).toFixed(4)},${(minLon - pad).toFixed(4)},${(maxLat + pad).toFixed(4)},${(maxLon + pad).toFixed(4)}`;
 
-  // 1) Fetch real ground elevations from Open-Meteo Elevation API
-  try {
-    const lats = allPts.map(p => p.lat.toFixed(5)).join(",");
-    const lons = allPts.map(p => p.lon.toFixed(5)).join(",");
-    const eRes = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`);
-    if (eRes.ok) {
-      const eJson = await eRes.json();
-      if (Array.isArray(eJson.elevation) && eJson.elevation.length === allPts.length) {
-        state.dip_elev_m = Math.round(eJson.elevation[0]);
-        liveElevations["DIP"] = eJson.elevation[0];
-        s.alternates.forEach((a, idx) => { liveElevations[a.label] = Math.round(eJson.elevation[idx + 4]); });
-      }
-    }
-  } catch (e) {}
-
-  // 2) Fetch live hazards AND real open candidate landing zones from OpenStreetMap Overpass API
-  const query = `[out:json][timeout:20];(
+  // 1) Overpass query for hazards, open landing zones, AND vegetation/surface composition
+  const query = `[out:json][timeout:22];(
     way["power"~"line|minor_line"](${bbox});
     node["power"~"substation|tower"](${bbox});
     way["power"="substation"](${bbox});
     node["man_made"~"tower|mast"](${bbox});
-    way["natural"="water"](${bbox});
-    way["natural"="wood"](${bbox});
-    way["landuse"="forest"](${bbox});
-    way["landuse"~"grass|meadow|farmland|recreation_ground"](${bbox});
-    way["natural"="grassland"](${bbox});
+    way["natural"~"water|wood|grassland|scrub|heath|sand|bare_rock|wetland"](${bbox});
+    way["landuse"~"forest|grass|meadow|farmland|orchard|vineyard|recreation_ground|residential|commercial|industrial|military"](${bbox});
     way["leisure"~"pitch|park"](${bbox});
     way["aeroway"~"runway|helipad|aerodrome"](${bbox});
-  );out center 140;`;
+    way["surface"](${bbox});
+  );out center 180;`;
 
   try {
     const res = await fetch("https://overpass-api.de/api/interpreter", {
@@ -533,112 +521,100 @@ async function analyzeTerrainAndHazards() {
     const data = await res.json();
     const feats = [];
     const opens = [];
+    const surfs = [];
     for (const el of (data.elements || [])) {
       const t = el.tags || {};
       const lat = el.lat ?? el.center?.lat;
       const lon = el.lon ?? el.center?.lon;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      if (t.landuse && ["grass","meadow","farmland","recreation_ground"].includes(t.landuse) ||
+
+      // Capture land-cover / ground composition & vegetation metadata
+      if (t.surface || t.natural || t.landuse || t.leisure || t.aeroway) {
+        let comp = "Mixed Soil", veg = "Unknown", sRisk = 0;
+        if (t.natural === "water" || t.natural === "wetland") { comp = t.natural === "water" ? "Water" : "Wetland / Soft Mud"; veg = t.natural === "water" ? "Open Water" : "Marsh / Reeds"; sRisk = 45; }
+        else if (t.natural === "wood" || t.landuse === "forest") { comp = "Forest Floor"; veg = "Dense Trees / Canopy"; sRisk = 35; }
+        else if (t.landuse === "orchard" || t.landuse === "vineyard") { comp = "Cultivated Soil"; veg = "Orchard / Rows"; sRisk = 25; }
+        else if (t.natural === "scrub" || t.natural === "heath") { comp = "Dry Soil / Sand"; veg = "Scrub / Low Brush"; sRisk = 15; }
+        else if (t.natural === "sand") { comp = "Sand / Loose Soil"; veg = "Sparse / None"; sRisk = 5; }
+        else if (t.natural === "bare_rock") { comp = "Rock / Hardpan"; veg = "None"; sRisk = 22; }
+        else if (t.landuse === "grass" || t.landuse === "meadow" || t.natural === "grassland" || t.leisure === "pitch" || t.leisure === "park") {
+          comp = t.surface ? t.surface : "Turf / Loam"; veg = t.leisure === "pitch" ? "Short Cut Grass" : "Grass / Open Field"; sRisk = 0;
+        }
+        else if (t.landuse === "farmland") { comp = "Tilth / Soil"; veg = "Crops / Open Field"; sRisk = 6; }
+        else if (t.aeroway) { comp = t.surface || "Prepared / Paved"; veg = "Cleared Strip"; sRisk = 0; }
+        else if (["residential","commercial","industrial"].includes(t.landuse)) { comp = "Paved / Built-Up"; veg = "Urban / Structures"; sRisk = 38; }
+        else if (t.landuse === "military") { comp = t.surface || "Cleared / Mixed"; veg = "Managed Range"; sRisk = 5; }
+        else if (t.surface) { comp = t.surface; veg = "Mapped Surface"; sRisk = ["asphalt","concrete"].includes(t.surface) ? 18 : 2; }
+        surfs.push({ lat, lon, comp, veg, surface: t.surface || "", sRisk, name: t.name || "" });
+      }
+
+      // Open candidate landing zones
+      if ((t.landuse && ["grass","meadow","farmland","recreation_ground"].includes(t.landuse)) ||
           t.natural === "grassland" || (t.leisure && ["pitch","park"].includes(t.leisure)) ||
           (t.aeroway && ["runway","helipad","aerodrome"].includes(t.aeroway))) {
         const typeLbl = t.aeroway ? "Airfield" : t.leisure === "pitch" ? "Open Field" : t.landuse === "farmland" ? "Farmland" : "Grass/Meadow";
         opens.push({ label: t.name || typeLbl, type: typeLbl, lat, lon });
-        continue;
       }
-      let kind = "tower", label = t.name || "Hazard";
-      if (t.power === "substation") { kind = "power"; label = t.name || "Substation"; }
-      else if (t.power === "line" || t.power === "minor_line" || t.power === "tower") { kind = "power"; label = t.power === "tower" ? "Power Tower" : "Power Line"; }
-      else if (t.natural === "water") { kind = "water"; label = t.name || "Water"; }
-      else if (t.natural === "wood" || t.landuse === "forest") { kind = "wood"; label = t.name || "Forest"; }
-      else if (t.man_made === "tower" || t.man_made === "mast") { kind = "tower"; label = t.name || "Tower"; }
-      feats.push({ kind, label, lat, lon });
+      // Hazards
+      if (t.power === "substation") feats.push({ kind: "power", label: t.name || "Substation", lat, lon });
+      else if (t.power === "line" || t.power === "minor_line" || t.power === "tower") feats.push({ kind: "power", label: t.power === "tower" ? "Power Tower" : "Power Line", lat, lon });
+      else if (t.natural === "water") feats.push({ kind: "water", label: t.name || "Water", lat, lon });
+      else if (t.natural === "wood" || t.landuse === "forest") feats.push({ kind: "wood", label: t.name || "Forest", lat, lon });
+      else if (t.man_made === "tower" || t.man_made === "mast") feats.push({ kind: "tower", label: t.name || "Tower", lat, lon });
     }
     osmHazards = feats;
     osmOpenZones = opens;
-    osmStatus = `Found ${feats.length} hazard(s) & ${opens.length} open landing area(s) via OpenStreetMap`;
-    showToast(`Analyzed: ${opens.length} open DZs, ${feats.length} hazards`);
+    osmSurfaces = surfs;
+    osmStatus = `Mapped ${feats.length} hazard(s), ${opens.length} open area(s), ${surfs.length} land-cover zone(s)`;
   } catch (err) {
-    osmStatus = "Overpass busy or offline — using baseline slope/wind risk (" + err.message + ")";
-    showToast("Hazard check fallback: " + err.message);
+    osmStatus = "Overpass busy/offline (" + err.message + ") — DEM slope still queried";
   }
+
+  // 2) Compute REAL 5-point DEM ground slope (°) for DIP + every Alternate candidate (center + ±50m N/S/E/W)
+  try {
+    const freshSol = computeMissionAnalysis(state);
+    const slopeTargets = [
+      { key: "DIP", lat: freshSol.dip.lat, lon: freshSol.dip.lon },
+      ...freshSol.alternates.map(a => ({ key: a.label, lat: a.lat, lon: a.lon }))
+    ];
+    const dStep = 50.0; // meters
+    const pts = [];
+    slopeTargets.forEach(t => {
+      const n = offsetLatLon(t.lat, t.lon, 0, dStep);
+      const so = offsetLatLon(t.lat, t.lon, 180, dStep);
+      const e = offsetLatLon(t.lat, t.lon, 90, dStep);
+      const w = offsetLatLon(t.lat, t.lon, 270, dStep);
+      pts.push([t.lat, t.lon], n, so, e, w);
+    });
+    const lats = pts.map(p => p[0].toFixed(5)).join(",");
+    const lons = pts.map(p => p[1].toFixed(5)).join(",");
+    const eRes = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`);
+    if (eRes.ok) {
+      const eJson = await eRes.json();
+      const elv = eJson.elevation;
+      if (Array.isArray(elv) && elv.length === pts.length) {
+        slopeTargets.forEach((t, i) => {
+          const zC = elv[i*5], zN = elv[i*5+1], zS = elv[i*5+2], zE = elv[i*5+3], zW = elv[i*5+4];
+          const dzdx = (zE - zW) / (2 * dStep);
+          const dzdy = (zN - zS) / (2 * dStep);
+          const slopeDeg = Math.atan(Math.hypot(dzdx, dzdy)) * (180 / Math.PI);
+          liveElevations[t.key] = Math.round(zC);
+          liveSlopes[t.key] = Number(slopeDeg.toFixed(1));
+          if (t.key === "DIP") {
+            state.dip_elev_m = Math.round(zC);
+            state.dip_slope_deg = Number(slopeDeg.toFixed(1));
+            state.dip_grade = slopeDeg <= 3 ? "Good" : slopeDeg <= 7 ? "Marginal" : "Poor";
+          }
+        });
+        showToast(`DEM slopes & ${osmSurfaces.length} land-cover zones updated`);
+      }
+    }
+  } catch (e) {}
+
   osmLoading = false;
   saveState();
   renderAll();
 }
-
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem("fusion_amp_elite_v3");
-    if (raw) return { ...structuredClone(DEFAULT_MISSION), ...JSON.parse(raw) };
-  } catch (e) {}
-  return structuredClone(DEFAULT_MISSION);
-}
-function saveState() {
-  try { localStorage.setItem("fusion_amp_elite_v3", JSON.stringify(state)); } catch (e) {}
-}
-
-// ==================== UNIT FORMATTER ====================
-const fmtDist = (m) => units === "MET" ? (m >= 1000 ? `${(m/1000).toFixed(2)} km` : `${Math.round(m)} m`) : `${Math.round(m * 1.09361)} yd`;
-const fmtShort = (m) => units === "MET" ? `${Math.round(m)}m` : `${Math.round(m * 1.09361)}yd`;
-
-// ==================== PURE JS MGRS CONVERTER (WGS84) ====================
-const MGRS = (() => {
-  const a = 6378137.0, f = 1 / 298.257223563, eccSq = f * (2 - f), eccP2 = eccSq / (1 - eccSq), k0 = 0.9996;
-  const SET_ORIGIN_COL = "AJSAJS", SET_ORIGIN_ROW = "AFAFAF";
-  const LAT_BANDS = "CDEFGHJKLMNPQRSTUVWX";
-  const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  function latBand(lat) {
-    if (lat < -80 || lat > 84) return "Z";
-    return LAT_BANDS[Math.min(19, Math.max(0, Math.floor((lat + 80) / 8)))];
-  }
-  function toMGRS(lat, lon, precision = 5) {
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "";
-    let zone = Math.floor((lon + 180) / 6) + 1;
-    if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) zone = 32;
-    const lonOrigin = (zone - 1) * 6 - 180 + 3;
-    const latRad = lat * Math.PI / 180, lonRad = lon * Math.PI / 180, lon0Rad = lonOrigin * Math.PI / 180;
-    const N = a / Math.sqrt(1 - eccSq * Math.sin(latRad) ** 2);
-    const T = Math.tan(latRad) ** 2, C = eccP2 * Math.cos(latRad) ** 2, A = Math.cos(latRad) * (lonRad - lon0Rad);
-    const M = a * ((1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256)*latRad - (3*eccSq/8 + 3*eccSq**2/32 + 45*eccSq**3/1024)*Math.sin(2*latRad) + (15*eccSq**2/256 + 45*eccSq**3/1024)*Math.sin(4*latRad) - (35*eccSq**3/3072)*Math.sin(6*latRad));
-    let easting = k0 * N * (A + (1-T+C)*A**3/6 + (5-18*T+T**2+72*C-58*eccP2)*A**5/120) + 500000;
-    let northing = k0 * (M + N*Math.tan(latRad)*(A**2/2 + (5-T+9*C+4*C**2)*A**4/24 + (61-58*T+T**2+600*C-330*eccP2)*A**6/720));
-    if (lat < 0) northing += 10000000;
-    const set = (zone - 1) % 6;
-    const colLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_COL[set]) + Math.floor(easting / 100000) - 1) % 24];
-    const rowLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + Math.floor((northing % 2000000) / 100000)) % 20];
-    const div = Math.pow(10, 5 - precision);
-    return `${zone}${latBand(lat)}${colLetter}${rowLetter}${String(Math.floor((easting%100000)/div)).padStart(precision,"0")}${String(Math.floor((northing%100000)/div)).padStart(precision,"0")}`;
-  }
-  function toLatLon(str) {
-    const clean = str.replace(/\s+/g, "").toUpperCase();
-    const m = clean.match(/^(\d{1,2})([C-HJ-NP-X])([A-HJ-NP-Z])([A-HJ-NP-V])(\d+)$/);
-    if (!m || m[5].length % 2 !== 0) return null;
-    const zone = parseInt(m[1], 10), band = m[2], half = m[5].length / 2, scale = Math.pow(10, 5 - half);
-    const eLocal = parseInt(m[5].slice(0, half), 10) * scale + scale / 2;
-    const nLocal = parseInt(m[5].slice(half), 10) * scale + scale / 2;
-    const set = (zone - 1) % 6;
-    const col = (ALPHABET.indexOf(m[3]) - ALPHABET.indexOf(SET_ORIGIN_COL[set]) + 24) % 24 + 1;
-    const row = (ALPHABET.indexOf(m[4]) - ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + 20) % 20;
-    const easting = col * 100000 + eLocal;
-    const minLat = -80 + LAT_BANDS.indexOf(band) * 8;
-    const e1 = (1 - Math.sqrt(1 - eccSq)) / (1 + Math.sqrt(1 - eccSq));
-    const latApprox = (minLat + 4) * Math.PI / 180;
-    const Mapprox = a * ((1-eccSq/4-3*eccSq**2/64-5*eccSq**3/256)*latApprox - (3*eccSq/8+3*eccSq**2/32+45*eccSq**3/1024)*Math.sin(2*latApprox) + (15*eccSq**2/256+45*eccSq**3/1024)*Math.sin(4*latApprox)) * k0 + (minLat < 0 ? 10000000 : 0);
-    let northing = Math.floor(Mapprox / 2000000) * 2000000 + row * 100000 + nLocal;
-    if (northing - Mapprox > 1000000) northing -= 2000000;
-    if (Mapprox - northing > 1000000) northing += 2000000;
-    const y = band < "N" ? northing - 10000000 : northing, x = easting - 500000;
-    const mu = (y / k0) / (a * (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256));
-    const phi1 = mu + (3*e1/2 - 27*e1**3/32)*Math.sin(2*mu) + (21*e1**2/16 - 55*e1**4/32)*Math.sin(4*mu) + (151*e1**3/96)*Math.sin(6*mu);
-    const N1 = a / Math.sqrt(1 - eccSq * Math.sin(phi1)**2), T1 = Math.tan(phi1)**2, C1 = eccP2 * Math.cos(phi1)**2;
-    const R1 = a * (1 - eccSq) / Math.pow(1 - eccSq * Math.sin(phi1)**2, 1.5), D = x / (N1 * k0);
-    const lat = (phi1 - (N1*Math.tan(phi1)/R1)*(D**2/2 - (5+3*T1+10*C1-4*C1**2-9*eccP2)*D**4/24 + (61+90*T1+298*C1+45*T1**2-252*eccP2-3*C1**2)*D**6/720)) * 180 / Math.PI;
-    const lon = ((zone - 1) * 6 - 180 + 3) + ((D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1**2+8*eccP2+24*T1**2)*D**5/120) / Math.cos(phi1)) * 180 / Math.PI;
-    return Number.isFinite(lat) && Number.isFinite(lon) ? [lat, lon] : null;
-  }
-  return { toMGRS, toLatLon };
-})();
 
 // ==================== GEOMETRY & JUMP MATH ====================
 const rad = d => d * Math.PI / 180;
@@ -766,18 +742,28 @@ function computeMissionAnalysis(s) {
     const nearbyWater = osmHazards.filter(h => h.kind === "water" && haversineM(lat, lon, h.lat, h.lon) <= 250);
     const nearbyWood  = osmHazards.filter(h => h.kind === "wood"  && haversineM(lat, lon, h.lat, h.lon) <= 220);
     const nearbyTower = osmHazards.filter(h => h.kind === "tower" && haversineM(lat, lon, h.lat, h.lon) <= 280);
-    let penalty = slope * 3.5 + (dist / 1000) * 1.6;
+    const realSlope = liveSlopes[label] !== undefined ? liveSlopes[label] : slope;
+    const elev = liveElevations[label] ?? Math.round(s.dip_elev_m || 136);
+    // Find nearest mapped surface/vegetation polygon within 450m
+    let bestSurf = null, bestSDist = 450;
+    for (const sf of osmSurfaces) {
+      const d = haversineM(lat, lon, sf.lat, sf.lon);
+      if (d < bestSDist) { bestSDist = d; bestSurf = sf; }
+    }
+    const composition = bestSurf ? bestSurf.comp : "Unmapped (Check Sat)";
+    const vegetation  = bestSurf ? bestSurf.veg  : (srcType ? srcType : "Unmapped");
+    let penalty = realSlope * 4.2 + (dist / 1000) * 1.5 + (bestSurf ? bestSurf.sRisk : 0);
     const flags = [];
     if (nearbyPower.length) { penalty += 50; flags.push(`Power (${nearbyPower.length})`); }
     if (nearbyWater.length) { penalty += 45; flags.push(`Water (${nearbyWater.length})`); }
-    if (nearbyWood.length)  { penalty += 28; flags.push(`Woods (${nearbyWood.length})`); }
-    if (nearbyTower.length) { penalty += 25; flags.push(`Tower (${nearbyTower.length})`); }
+    if (nearbyWood.length)  { penalty += 24; flags.push(`Woods (${nearbyWood.length})`); }
+    if (nearbyTower.length) { penalty += 22; flags.push(`Tower (${nearbyTower.length})`); }
+    if (realSlope >= 7) flags.push(`Steep ${realSlope}°`);
     const bonus = srcType ? 6 : 0;
     const score = Math.max(5, Math.min(99, Math.round(92 + bonus - penalty)));
-    const elev = liveElevations[label] ?? Math.round(s.dip_elev_m || 136);
-    const hazardNote = flags.length ? flags.join(", ") : (srcType ? `Open ${srcType}` : (osmHazards.length ? "Unverified Area" : "Tap Scan Hazards"));
-    const grade = (nearbyPower.length || nearbyWater.length || score < 50) ? "AVOID" : (score >= 76 ? "Good" : "Marginal");
-    return { label, lat, lon, dist, slope, elev, score, grade, hazardNote, srcType: srcType || "Grid Fallback" };
+    const hazardNote = flags.length ? flags.join(", ") : (srcType ? `Open ${srcType}` : "Clear / Sat Verify");
+    const grade = (nearbyPower.length || nearbyWater.length || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal");
+    return { label, lat, lon, dist, slope: realSlope, elev, composition, vegetation, score, grade, hazardNote, srcType: srcType || "Grid Fallback" };
   };
 
   let alternates = [];
@@ -992,7 +978,7 @@ function renderAll() {
       const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : "#f59e0b";
       L.marker([a.lat, a.lon], {
         icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
-      }).bindTooltip(`${a.label}: ${a.score}% — ${a.hazardNote}`).addTo(overlayGroup);
+      }).bindTooltip(`${a.label}: ${a.score}% (${a.grade}) | Slope ${a.slope}° | ${a.composition} / ${a.vegetation} | ${a.hazardNote}`).addTo(overlayGroup);
       L.marker([a.lat, a.lon], {
         interactive: false,
         icon: L.divIcon({
@@ -1139,19 +1125,22 @@ function renderConsole(s) {
       <button id="btn-restore-dip" class="flex-1 py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-[10px] font-semibold">Orig DIP</button>
     </div>
     <div class="rounded-xl border border-[#243447] overflow-hidden">
-      <table class="w-full text-[10px]">
-        <thead class="bg-[#0d141c] text-slate-400"><tr><th class="py-1 px-2 text-left">DZ</th><th>Dist</th><th>Terrain</th><th>Score</th><th>Use</th></tr></thead>
-        <tbody class="divide-y divide-[#1d2b3a] bg-[#0d1520]">
-          ${s.alternates.map((a, i) => `
-            <tr>
-              <td class="py-1 px-2 font-bold text-slate-200">${a.label}</td>
-              <td class="text-center font-mono">${fmtShort(a.dist)}</td>
-              <td class="text-center text-[9px] ${a.grade==='AVOID'?'text-rose-400 font-bold':'text-slate-300'}">${a.hazardNote}</td>
-              <td class="text-center font-bold ${a.score>=80?'text-emerald-400':'text-amber-400'}">${a.score}%</td>
-              <td class="text-center"><button data-altidx="${i}" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Set</button></td>
-            </tr>`).join("")}
-        </tbody>
-      </table>
+      <div class="px-2 py-1 bg-[#0d141c] border-b border-[#1d2b3a] text-[9.5px] text-slate-400">${osmStatus}</div>
+      <div class="divide-y divide-[#1d2b3a] bg-[#0d1520]">
+        ${s.alternates.map((a, i) => `
+          <div class="p-2 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] font-bold text-white">${a.label}</span>
+                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded ${a.grade==='AVOID'?'bg-rose-500/20 text-rose-300':a.grade==='Good'?'bg-teal-500/20 text-teal-300':'bg-amber-500/20 text-amber-300'}">${a.score}% ${a.grade}</span>
+                <span class="text-[9.5px] text-slate-400 font-mono">${fmtShort(a.dist)} · ${a.elev}m</span>
+              </div>
+              <div class="text-[9.5px] text-slate-300"><strong>Slope:</strong> <span class="font-mono ${a.slope>=7?'text-rose-300':a.slope>=3?'text-amber-300':'text-emerald-300'}">${a.slope}°</span> · <strong>Ground:</strong> ${a.composition}</div>
+              <div class="text-[9.5px] text-slate-400"><strong>Veg:</strong> ${a.vegetation} · <strong>Check:</strong> <span class="${a.grade==='AVOID'?'text-rose-300':'text-slate-300'}">${a.hazardNote}</span></div>
+            </div>
+            <button data-altidx="${i}" class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-bold shrink-0">Set</button>
+          </div>`).join("")}
+      </div>
     </div>`;
   document.querySelectorAll("[data-altidx]").forEach(b => b.addEventListener("click", () => {
     const a = s.alternates[Number(b.dataset.altidx)];
