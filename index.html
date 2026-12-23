@@ -372,6 +372,37 @@
     </aside>
   </div>
 
+  <!-- Jumpmaster Aerial Lookdown Modal -->
+  <div id="aerial-modal" class="hidden fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="w-full max-w-md rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div class="flex items-center justify-between px-3 py-2 bg-[#0d141c] border-b border-[#243447]">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span id="aerial-badge" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">CHECKPOINT</span>
+            <h3 id="aerial-title" class="text-sm font-bold text-white truncate">Location</h3>
+          </div>
+          <div id="aerial-mgrs" class="text-[10px] font-mono text-sky-300">--</div>
+        </div>
+        <button id="btn-aerial-close" class="px-2.5 py-1 rounded-lg bg-[#16212e] border border-[#243447] text-xs font-bold text-slate-200">Close</button>
+      </div>
+      <div class="relative w-full h-64 sm:h-72 bg-[#0b1117]">
+        <div id="aerial-map" class="w-full h-full"></div>
+        <!-- Crosshair reticle centered on target -->
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center z-[500]">
+          <div class="w-8 h-8 rounded-full border-2 border-rose-400/90 flex items-center justify-center shadow-lg">
+            <div class="w-1.5 h-1.5 rounded-full bg-rose-400"></div>
+          </div>
+        </div>
+        <button id="btn-aerial-layer" class="absolute top-2 right-2 z-[500] px-2 py-1 rounded-md bg-[#0d141c]/90 border border-[#243447] text-[10px] font-bold text-slate-200">Sat / Topo</button>
+      </div>
+      <div id="aerial-info" class="p-3 text-[11px] text-slate-300 space-y-1 overflow-y-auto"></div>
+      <div class="px-3 pb-3 flex gap-2">
+        <button id="btn-aerial-copy" class="flex-1 py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-xs font-semibold text-slate-200">Copy MGRS</button>
+        <button id="btn-aerial-focus" class="flex-1 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">Center Main Map</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 // ==================== DEFAULT MISSION (from uploaded last_mission.json) ====================
 const DEFAULT_MISSION = {
@@ -1024,6 +1055,15 @@ const makeLabel = (text, bg) => L.divIcon({
 });
 
 let dipMarker = L.marker([state.dip_lat, state.dip_lon], { draggable: true, icon: makeLabel("DIP", "#e11d48") }).addTo(map);
+dipMarker.on("click", () => {
+  const soil = liveSoils["DIP"];
+  openAerialView({
+    title: "DIP — Target Impact Point", badge: state.dip_grade || "DIP",
+    lat: state.dip_lat, lon: state.dip_lon,
+    detailsHtml: `<div><strong>Elev:</strong> ${state.dip_elev_m} m · <strong>Slope:</strong> ${(state.dip_slope_deg||0).toFixed(1)}°</div>` +
+      (soil ? `<div><strong>Ground:</strong> ${soil.tex} (${soil.sand}% Sa / ${soil.silt}% Si / ${soil.clay}% Cl)</div>` : "")
+  });
+});
 dipMarker.on("dragend", () => {
   const ll = dipMarker.getLatLng();
   state.dip_lat = ll.lat; state.dip_lon = ll.lng;
@@ -1082,13 +1122,18 @@ function renderAll() {
       // Label placed right along the incoming aircraft track
       const [lblLat, lblLon] = offsetLatLon(s.harp.lat, s.harp.lon, s.revHdg, rM);
       L.marker([lblLat, lblLon], {
-        interactive: false,
+        interactive: true,
         icon: L.divIcon({
           className: "",
-          html: `<div style="background:rgba(11,17,23,0.92);color:${ringCol};border:1.5px solid ${ringCol};border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;font-family:monospace;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.75);">-${sec}s</div>`,
-          iconSize: [38, 18], iconAnchor: [19, 9]
+          html: `<div style="background:rgba(11,17,23,0.94);color:${ringCol};border:1.5px solid ${ringCol};border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;font-family:monospace;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.8);cursor:pointer;">-${sec}s 👁</div>`,
+          iconSize: [50, 18], iconAnchor: [25, 9]
         })
-      }).addTo(overlayGroup);
+      }).on("click", () => openAerialView({
+        title: `HARP Run-In Checkpoint (-${sec}s)`,
+        badge: `-${sec} SEC`,
+        lat: lblLat, lon: lblLon,
+        detailsHtml: `<div><strong>${sec} seconds</strong> prior to HARP at <strong>${state.aircraft_true_airspeed_kt} kt</strong> (${fmtDist(rM)} upwind along track).</div><div>Use this visual ground checkpoint to verify run-in alignment.</div>`
+      })).addTo(overlayGroup);
     });
   }
   if (show("hazards")) {
@@ -1110,16 +1155,16 @@ function renderAll() {
           html: `<div style="background:rgba(11,17,23,0.9);border:1.5px solid ${hCol};color:#fff;border-radius:5px;padding:1px 4px;font-size:9px;font-weight:700;white-space:nowrap;">${sym} ${h.label}</div>`,
           iconSize: [70, 16], iconAnchor: [35, 8]
         })
-      }).addTo(overlayGroup);
+      }).on("click", () => openAerialView({ title: h.label, badge: h.kind.toUpperCase(), lat: h.lat, lon: h.lon, detailsHtml: `<div><strong>Type:</strong> ${h.kind} · <strong>Dist from path:</strong> ${fmtShort(h.distRoute)}</div><div>Verify clearance and surrounding obstacles on aerial view.</div>` })).addTo(overlayGroup);
     });
   }
   if (show("flightPath")) { L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(overlayGroup); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(overlayGroup); }
   if (show("ffPath")) L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
   if (show("cdPath")) L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
   if (show("refs")) {
-    L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).addTo(overlayGroup);
-    L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).addTo(overlayGroup);
-    L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).addTo(overlayGroup);
+    L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).on("click", () => openAerialView({ title: "OP — Opening Point", badge: "OP", lat: s.op.lat, lon: s.op.lon, detailsHtml: `<div>Canopy Drift: <strong>${fmtDist(s.cdDriftM)} @ ${Math.round(s.cdDir)}°</strong> · Open Alt: <strong>${state.open_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
+    L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).on("click", () => openAerialView({ title: "PRP — Parachute Release Point", badge: "PRP", lat: s.prp.lat, lon: s.prp.lon, detailsHtml: `<div>Freefall Drift: <strong>${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}°</strong> · Exit Alt: <strong>${state.exit_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
+    L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(overlayGroup);
   }
   if (show("windVectors")) {
     const sortedW = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
@@ -1150,8 +1195,8 @@ function renderAll() {
     s.alternates.forEach(a => {
       const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : "#f59e0b";
       L.marker([a.lat, a.lon], {
-        icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
-      }).bindTooltip(`<div style="font-size:10px;line-height:1.35;max-width:190px;white-space:normal;"><strong>${a.label}: ${a.score}% (${a.grade})</strong><br/>Slope: ${a.slope}° · Elev: ${a.elev}m<br/>Ground: ${a.composition}<br/>Veg: ${a.vegetation}<br/>Check: ${a.hazardNote}</div>`).addTo(overlayGroup);
+        icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};cursor:pointer;"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
+      }).on("click", () => openAerialView({ title: `${a.label} (${a.score}% ${a.grade})`, badge: a.grade, lat: a.lat, lon: a.lon, detailsHtml: `<div><strong>Slope:</strong> ${a.slope}° · <strong>Elev:</strong> ${a.elev} m</div><div><strong>Ground:</strong> ${a.composition}</div><div><strong>Veg:</strong> ${a.vegetation} · <strong>Check:</strong> ${a.hazardNote}</div>` })).bindTooltip(`<div style="font-size:10px;line-height:1.35;max-width:190px;white-space:normal;"><strong>${a.label}: ${a.score}% (${a.grade})</strong><br/>Slope: ${a.slope}° · Elev: ${a.elev}m<br/>Ground: ${a.composition}<br/>Veg: ${a.vegetation}<br/>Check: ${a.hazardNote}</div>`).addTo(overlayGroup);
       L.marker([a.lat, a.lon], {
         interactive: false,
         icon: L.divIcon({
@@ -1657,6 +1702,62 @@ document.getElementById("sel-wx-model").addEventListener("change", (e) => {
 document.getElementById("badge-gonogo").addEventListener("click", () => {
   document.querySelector('[data-tab="console"]').click();
   document.querySelector('[data-sub="risk"]').click();
+});
+
+
+let aerialMap = null, aerialSat = null, aerialTopo = null, aerialIsSat = true, aerialTarget = null;
+
+function openAerialView(opts) {
+  // opts: { title, badge, lat, lon, detailsHtml }
+  aerialTarget = opts;
+  document.getElementById("aerial-title").textContent = opts.title || "Location";
+  document.getElementById("aerial-badge").textContent = opts.badge || "POINT";
+  const mgrs = MGRS.toMGRS(opts.lat, opts.lon);
+  document.getElementById("aerial-mgrs").textContent = `${mgrs}  (${opts.lat.toFixed(5)}, ${opts.lon.toFixed(5)})`;
+  const distDip = haversineM(state.dip_lat, state.dip_lon, opts.lat, opts.lon);
+  document.getElementById("aerial-info").innerHTML = `
+    <div class="flex justify-between text-[10.5px] pb-1 border-b border-[#1d2b3a]">
+      <span>Dist from DIP: <strong class="font-mono text-white">${fmtDist(distDip)}</strong></span>
+      <span>Run-In HDG: <strong class="font-mono text-emerald-300">${Math.round(state.aircraft_heading_mag_deg)}°M</strong></span>
+    </div>
+    ${opts.detailsHtml || '<div class="text-slate-400">High-resolution aerial lookdown (Zoom 17) centered on target reticle.</div>'}
+  `;
+  document.getElementById("aerial-modal").classList.remove("hidden");
+
+  setTimeout(() => {
+    if (!aerialMap) {
+      aerialMap = L.map("aerial-map", { zoomControl: true, attributionControl: false }).setView([opts.lat, opts.lon], 17);
+      aerialSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(aerialMap);
+      aerialTopo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 });
+    } else {
+      aerialMap.invalidateSize();
+      aerialMap.setView([opts.lat, opts.lon], 17);
+    }
+  }, 60);
+}
+
+document.getElementById("btn-aerial-close").addEventListener("click", () => {
+  document.getElementById("aerial-modal").classList.add("hidden");
+});
+document.getElementById("aerial-modal").addEventListener("click", (e) => {
+  if (e.target.id === "aerial-modal") document.getElementById("aerial-modal").classList.add("hidden");
+});
+document.getElementById("btn-aerial-layer").addEventListener("click", () => {
+  if (!aerialMap) return;
+  if (aerialIsSat) { aerialMap.removeLayer(aerialSat); aerialTopo.addTo(aerialMap); aerialIsSat = false; }
+  else { aerialMap.removeLayer(aerialTopo); aerialSat.addTo(aerialMap); aerialIsSat = true; }
+});
+document.getElementById("btn-aerial-copy").addEventListener("click", () => {
+  if (!aerialTarget) return;
+  const txt = MGRS.toMGRS(aerialTarget.lat, aerialTarget.lon);
+  (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => showToast("MGRS copied")).catch(() => {
+    const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); showToast("MGRS copied");
+  });
+});
+document.getElementById("btn-aerial-focus").addEventListener("click", () => {
+  if (!aerialTarget) return;
+  map.setView([aerialTarget.lat, aerialTarget.lon], 16);
+  document.getElementById("aerial-modal").classList.add("hidden");
 });
 
 // ==================== INIT ====================
