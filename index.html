@@ -458,6 +458,37 @@ let osmStatus = "Not yet analyzed (tap Analyze Terrain & Hazards)";
 let liveElevations = {}; // label -> meters
 let liveSlopes = {};     // label -> degrees (computed from 5-point DEM stencil)
 let elevSourceLabel = "Baseline";
+let liveSoils = {};      // label -> { tex, sand, silt, clay, source }
+
+function classifySoilTexture(sand, silt, clay) {
+  // USDA Soil Texture Triangle approximation (percentages 0..100)
+  if (sand >= 85 && clay <= 10) return "Sand";
+  if (sand >= 70 && clay <= 15) return "Loamy Sand";
+  if (clay >= 40) return silt >= 40 ? "Silty Clay" : (sand >= 45 ? "Sandy Clay" : "Clay");
+  if (clay >= 27) return sand >= 45 ? "Sandy Clay Loam" : (sand < 20 ? "Silty Clay Loam" : "Clay Loam");
+  if (silt >= 80 && clay < 12) return "Silt";
+  if (silt >= 50) return "Silt Loam";
+  if (sand >= 52 || (sand >= 43 && clay < 7)) return "Sandy Loam";
+  return "Loam";
+}
+
+async function fetchGlobalSoil(lat, lon) {
+  // ISRIC SoilGrids v2.0 — FREE, PUBLIC, GLOBAL (0-5cm topsoil, g/kg -> %)
+  const url = `https://rest.isric.org/soilgrids/v2.0/properties/query?lon=${lon.toFixed(5)}&lat=${lat.toFixed(5)}&property=sand&property=silt&property=clay&depth=0-5cm&value=mean`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const json = await res.json();
+  const layers = json?.properties?.layers || [];
+  const getVal = (name) => {
+    const l = layers.find(x => x.name === name);
+    const v = l?.depths?.[0]?.values?.mean;
+    return Number.isFinite(v) ? Math.round(v / 10) : null; // g/kg -> %
+  };
+  const sand = getVal("sand"), silt = getVal("silt"), clay = getVal("clay");
+  if (sand === null || silt === null || clay === null) return null;
+  return { tex: classifySoilTexture(sand, silt, clay), sand, silt, clay, source: "ISRIC SoilGrids (Global)" };
+}
+
 let osmSurfaces = [];    // { lat, lon, comp, veg, surface, risk }
 let osmLoading = false;
 
@@ -621,7 +652,25 @@ async function analyzeTerrainAndHazards() {
             }
           }
         } catch (ue) {}
-        showToast(`${elevSourceLabel} & ${osmSurfaces.length} land-cover zones updated`);
+        // 3) Global Soil Composition via ISRIC SoilGrids v2.0 (works anywhere in the world)
+        try {
+          const soilTargets = [
+            { key: "DIP", lat: freshSol.dip.lat, lon: freshSol.dip.lon },
+            ...freshSol.alternates.slice(0, 6).map(a => ({ key: a.label, lat: a.lat, lon: a.lon }))
+          ];
+          const results = await Promise.allSettled(soilTargets.map(t => fetchGlobalSoil(t.lat, t.lon)));
+          let okCount = 0;
+          results.forEach((r, idx) => {
+            if (r.status === "fulfilled" && r.value) {
+              liveSoils[soilTargets[idx].key] = r.value;
+              okCount++;
+            }
+          });
+          if (okCount > 0) {
+            osmStatus += ` · Soil: ${okCount}/${soilTargets.length} global SoilGrids`;
+          }
+        } catch (se) {}
+        showToast(`${elevSourceLabel} · ${Object.keys(liveSoils).length} soil profile(s) updated`);
       }
     }
   } catch (e) {}
@@ -839,7 +888,10 @@ function computeMissionAnalysis(s) {
       const d = haversineM(lat, lon, sf.lat, sf.lon);
       if (d < bestSDist) { bestSDist = d; bestSurf = sf; }
     }
-    const composition = bestSurf ? bestSurf.comp : "Unmapped (Check Sat)";
+    const soil = liveSoils[label];
+    const composition = soil
+      ? `${soil.tex} (${soil.sand}% Sa / ${soil.silt}% Si / ${soil.clay}% Cl)`
+      : (bestSurf ? bestSurf.comp : "Tap Scan Hazards");
     const vegetation  = bestSurf ? bestSurf.veg  : (srcType ? srcType : "Unmapped");
     let penalty = realSlope * 4.2 + (dist / 1000) * 1.5 + (bestSurf ? bestSurf.sRisk : 0);
     const flags = [];
@@ -1271,6 +1323,7 @@ function renderConsole(s) {
         <button id="btn-haz-scan" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold">Scan OSM</button>
       </div>
       <div class="text-[10px] text-slate-400">${osmStatus}</div>
+      ${liveSoils["DIP"] ? `<div class="text-[10.5px] text-emerald-200"><strong>DIP Ground (0–5 cm):</strong> ${liveSoils["DIP"].tex} (${liveSoils["DIP"].sand}% sand, ${liveSoils["DIP"].silt}% silt, ${liveSoils["DIP"].clay}% clay) · <em>ISRIC SoilGrids</em></div>` : ""}
       ${s.warnings.length ? s.warnings.map(w => `<div class="text-amber-200">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("") : `<div class="text-emerald-300">No active weather shear warnings.</div>`}
       <div class="space-y-1 max-h-40 overflow-y-auto pt-1 border-t border-[#1d2b3a]">
         ${rh.length ? rh.map(h => `<div class="flex justify-between text-[10px]"><span>${h.kind==="power"?"⚡":h.kind==="water"?"💧":h.kind==="wood"?"🌲":"⚠"} ${h.label}</span><span class="font-mono text-slate-400">${fmtShort(h.distRoute)} from path</span></div>`).join("") : `<div class="text-[10px] text-slate-400">No route hazards loaded yet. Tap Scan OSM.</div>`}
