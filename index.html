@@ -533,43 +533,62 @@ async function sampleSatellitePatch(lat, lon, zoom = 15, tileCache = new Map()) 
       ctx.drawImage(img, 0, 0);
       tileCache.set(tKey, ctx);
     }
-    const r = 4; // 9x9 patch (~±20m at zoom 15)
+    const r = 12; // 25x25 patch (~115m x 115m DZ footprint at zoom 15)
     const x0 = Math.max(0, px - r), y0 = Math.max(0, py - r);
     const w = Math.min(256 - x0, r * 2 + 1), h = Math.min(256 - y0, r * 2 + 1);
     const data = ctx.getImageData(x0, y0, w, h).data;
-    let total = 0, water = 0, trees = 0, open = 0, sumLum = 0;
+    let total = 0, water = 0, trees = 0, open = 0, paved = 0, sumLum = 0, sumLumSq = 0;
     for (let i = 0; i < data.length; i += 4) {
       const R = data[i], G = data[i+1], B = data[i+2];
       const lum = 0.299 * R + 0.587 * G + 0.114 * B;
+      const satSpread = Math.max(R, G, B) - Math.min(R, G, B);
       sumLum += lum;
+      sumLumSq += lum * lum;
       total++;
-      // Deep dark water or blue-dominant water body
-      if ((B > R * 1.15 && lum < 85) || lum < 36) {
+      // 1) Deep dark water or blue-dominant water body
+      if ((B > R * 1.15 && lum < 88) || lum < 36) {
         water++;
-      } else if (lum >= 36 && lum <= 112 && G >= R * 0.95 && G >= B * 1.02) {
-        // Dark green/olive dense tree canopy
+      // 2) Neutral gray/white concrete, asphalt highway, or rooftops (low chroma)
+      } else if (satSpread < 20 && lum >= 105 && lum <= 240) {
+        paved++;
+      // 3) Dark green/olive dense tree canopy
+      } else if (lum >= 36 && lum <= 112 && G >= R * 0.94 && G >= B * 1.02) {
         trees++;
-      } else if ((lum >= 122 && Math.abs(R - B) < 75) || (lum >= 108 && G > R * 1.02 && G > B * 1.08)) {
-        // Bright open sand, bare dirt, cleared DZ, or sunlit short grass
+      // 4) Natural open field, pasture, tan dirt, sand, or cleared DZ (warm/green chroma, not neutral gray road)
+      } else if (
+        (lum >= 100 && G > B * 1.06 && R >= B * 0.98) ||
+        (lum >= 122 && R > B * 1.08 && satSpread >= 20)
+      ) {
         open++;
       }
     }
     if (!total) return null;
     const waterPct = Math.round((water / total) * 100);
+    const pavedPct = Math.round((paved / total) * 100);
     const treePct = Math.round((trees / total) * 100);
     const openPct = Math.round((open / total) * 100);
     const avgLum = Math.round(sumLum / total);
-    const isWater = waterPct >= 50;
+    const variance = Math.max(0, (sumLumSq / total) - (sumLum / total) ** 2);
+    const lumStd = Math.round(Math.sqrt(variance));
+    const isWater = waterPct >= 35;
+    const isPaved = pavedPct >= 22;
+    const isCluttered = lumStd >= 30;
     const label = isWater
       ? "Open Water (Sat)"
-      : treePct >= 45
-        ? `Dense Trees (${treePct}%)`
-        : treePct >= 25
-          ? `Moderate Trees (${treePct}%)`
-          : openPct >= 50
-            ? `Open Clearing (${openPct}%)`
-            : "Mixed Terrain (Sat)";
-    return { isWater, waterPct, treePct, openPct, avgLum, label };
+      : isPaved
+        ? `Paved / Road (${pavedPct}%)`
+        : treePct >= 35
+          ? `Dense Trees (${treePct}%)`
+          : treePct >= 18
+            ? `Moderate Trees (${treePct}%)`
+            : (openPct >= 55 && !isCluttered)
+              ? `Open Field (${openPct}%)`
+              : isCluttered
+                ? "Cluttered / Mixed (Sat)"
+                : openPct >= 40
+                  ? `Partial Clearing (${openPct}%)`
+                  : "Mixed Terrain (Sat)";
+    return { isWater, isPaved, isCluttered, waterPct, pavedPct, treePct, openPct, avgLum, lumStd, label };
   } catch (e) {
     return null;
   }
@@ -634,6 +653,11 @@ function pointToSegmentDistM(pLat, pLon, aLat, aLon, bLat, bLon) {
   const t = (dx === 0 && dy === 0) ? 0 : Math.max(0, Math.min(1, ((pLon - aLon)*dx + (pLat - aLat)*dy) / (dx*dx + dy*dy)));
   return haversineM(pLat, pLon, aLat + t*dy, aLon + t*dx);
 }
+function distToFeatureM(lat, lon, h) {
+  if (h.path && h.path.length >= 2) return minDistToPathM(lat, lon, h.path);
+  return haversineM(lat, lon, h.lat, h.lon);
+}
+
 function minDistToPathM(lat, lon, path) {
   let best = Infinity;
   for (let i = 1; i < path.length; i++) {
@@ -681,9 +705,12 @@ async function analyzeTerrainAndHazards() {
     way["landuse"~"forest|grass|meadow|farmland|orchard|vineyard|recreation_ground|residential|commercial|industrial|military"](${bbox});
     way["leisure"~"pitch|park"](${bbox});
     way["aeroway"~"runway|helipad|aerodrome"](${bbox});
-    way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|service"](${bbox});
     way["surface"](${bbox});
-  );out center 250;`;
+  );out center 200;`;
+  const geomQuery = `[out:json][timeout:18];(
+    way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential"](${bbox});
+    way["power"~"line|minor_line"](${bbox});
+  );out geom 260;`;
 
   try {
     const res = await fetch("https://overpass-api.de/api/interpreter", {
@@ -737,6 +764,35 @@ async function analyzeTerrainAndHazards() {
       else if (t.man_made === "tower" || t.man_made === "mast") feats.push({ kind: "tower", label: t.name || "Tower", lat, lon });
       else if (t.highway) feats.push({ kind: "road", label: t.name || "Roadway", lat, lon });
     }
+    // Fetch true polyline geometry for roads & powerlines so distance checks catch the full span, not just midpoints
+    try {
+      const gRes = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(geomQuery)
+      });
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        const roadReplace = [];
+        for (const el of (gData.elements || [])) {
+          const gt = el.tags || {};
+          if (!Array.isArray(el.geometry) || el.geometry.length < 2) continue;
+          const path = el.geometry.map(pt => [pt.lat, pt.lon]);
+          const mid = path[Math.floor(path.length / 2)];
+          if (gt.highway) {
+            roadReplace.push({ kind: "road", label: gt.name || "Roadway", lat: mid[0], lon: mid[1], path });
+          } else if (gt.power === "line" || gt.power === "minor_line") {
+            roadReplace.push({ kind: "power", label: gt.name || "Power Line", lat: mid[0], lon: mid[1], path });
+          }
+        }
+        if (roadReplace.length) {
+          // Drop midpoint-only power lines/roads and replace with full-geometry segments
+          const kept = feats.filter(f => !(f.kind === "road" || (f.kind === "power" && f.label === "Power Line")));
+          feats.length = 0;
+          feats.push(...kept, ...roadReplace);
+        }
+      }
+    } catch (ge) {}
     osmHazards = feats;
     osmOpenZones = opens;
     osmSurfaces = surfs;
@@ -753,15 +809,16 @@ async function analyzeTerrainAndHazards() {
     if (dipSat) satChecks[satKey(s.dip.lat, s.dip.lon)] = dipSat;
 
     const ringSpecs = [
-      { dist: 380, count: 6 },
-      { dist: 760, count: 6 },
-      { dist: 1200, count: 6 },
-      { dist: 1700, count: 6 }
+      { dist: 350, count: 8 },
+      { dist: 700, count: 10 },
+      { dist: 1100, count: 12 },
+      { dist: 1550, count: 14 },
+      { dist: 2050, count: 16 }
     ];
     const gridPts = [];
     ringSpecs.forEach((ring, rIdx) => {
       for (let i = 0; i < ring.count; i++) {
-        const brg = (i * (360 / ring.count) + rIdx * 30) % 360;
+        const brg = (i * (360 / ring.count) + rIdx * 17) % 360;
         const [la, lo] = offsetLatLon(s.dip.lat, s.dip.lon, brg, ring.dist);
         gridPts.push({ lat: la, lon: lo, dist: ring.dist });
       }
@@ -773,9 +830,10 @@ async function analyzeTerrainAndHazards() {
       const p = gridPts[idx];
       const sc = res.value;
       satChecks[satKey(p.lat, p.lon)] = sc;
-      const nearRoad = osmHazards.some(h => h.kind === "road" && haversineM(p.lat, p.lon, h.lat, h.lon) <= 90);
-      const nearWood = osmHazards.some(h => h.kind === "wood" && haversineM(p.lat, p.lon, h.lat, h.lon) <= 180);
-      if (!sc.isWater && sc.treePct < 25 && sc.openPct >= 45 && !nearRoad && !nearWood) {
+      const nearRoad = osmHazards.some(h => h.kind === "road" && distToFeatureM(p.lat, p.lon, h) <= 110);
+      const nearWood = osmHazards.some(h => h.kind === "wood" && distToFeatureM(p.lat, p.lon, h) <= 180);
+      const nearPower = osmHazards.some(h => h.kind === "power" && distToFeatureM(p.lat, p.lon, h) <= 350);
+      if (!sc.isWater && !sc.isPaved && !sc.isCluttered && sc.treePct < 18 && sc.openPct >= 50 && !nearRoad && !nearWood && !nearPower) {
         osmOpenZones.push({ label: "Sat Clearing", type: "Sat Clearing", lat: p.lat, lon: p.lon });
         satOpenAdded++;
       }
@@ -1072,11 +1130,11 @@ function computeMissionAnalysis(s) {
   const powerBufM = isTraining ? 1000 : 350;
   const waterBufM = isTraining ? 1000 : 250;
   const scoreCandidate = (label, lat, lon, dist, slope, srcType) => {
-    const nearbyPower = osmHazards.filter(h => h.kind === "power" && haversineM(lat, lon, h.lat, h.lon) <= powerBufM);
-    const nearbyWater = osmHazards.filter(h => h.kind === "water" && haversineM(lat, lon, h.lat, h.lon) <= waterBufM);
-    const nearbyWood  = osmHazards.filter(h => h.kind === "wood"  && haversineM(lat, lon, h.lat, h.lon) <= 220);
-    const nearbyTower = osmHazards.filter(h => h.kind === "tower" && haversineM(lat, lon, h.lat, h.lon) <= 300);
-    const nearbyRoad  = osmHazards.filter(h => h.kind === "road"  && haversineM(lat, lon, h.lat, h.lon) <= 90);
+    const nearbyPower = osmHazards.filter(h => h.kind === "power" && distToFeatureM(lat, lon, h) <= powerBufM);
+    const nearbyWater = osmHazards.filter(h => h.kind === "water" && distToFeatureM(lat, lon, h) <= waterBufM);
+    const nearbyWood  = osmHazards.filter(h => h.kind === "wood"  && distToFeatureM(lat, lon, h) <= 220);
+    const nearbyTower = osmHazards.filter(h => h.kind === "tower" && distToFeatureM(lat, lon, h) <= 300);
+    const nearbyRoad  = osmHazards.filter(h => h.kind === "road"  && distToFeatureM(lat, lon, h) <= 110);
     const sat = satChecks[satKey(lat, lon)] || null;
     const realSlope = liveSlopes[label] !== undefined ? liveSlopes[label] : slope;
     const elev = liveElevations[label] ?? Math.round(s.dip_elev_m || 136);
@@ -1100,43 +1158,47 @@ function computeMissionAnalysis(s) {
     const flags = [];
     if (nearbyPower.length) { penalty += isTraining ? 50 : 38; flags.push(`Power ≤${powerBufM}m (${nearbyPower.length})`); }
     if (nearbyWater.length || (sat && sat.isWater)) { penalty += isTraining ? 45 : 35; flags.push(sat && sat.isWater ? "Water (Sat)" : `Water ≤${waterBufM}m (${nearbyWater.length})`); }
-    if (nearbyRoad.length)  { penalty += 45; flags.push(`Roadway ≤90m (${nearbyRoad.length})`); }
+    if (nearbyRoad.length)  { penalty += 48; flags.push(`Roadway ≤110m (${nearbyRoad.length})`); }
     if (nearbyWood.length)  { penalty += 24; flags.push(`Woods (${nearbyWood.length})`); }
     if (nearbyTower.length) { penalty += 22; flags.push(`Tower (${nearbyTower.length})`); }
     if (sat && !sat.isWater) {
-      if (sat.treePct >= 45) { penalty += 40; flags.push(`Dense Canopy ${sat.treePct}%`); }
-      else if (sat.treePct >= 25) { penalty += 20; flags.push(`Tree Cover ${sat.treePct}%`); }
+      if (sat.isPaved) { penalty += 48; flags.push(`Paved/Road ${sat.pavedPct}%`); }
+      if (sat.treePct >= 35) { penalty += 42; flags.push(`Dense Canopy ${sat.treePct}%`); }
+      else if (sat.treePct >= 18) { penalty += 22; flags.push(`Tree Cover ${sat.treePct}%`); }
+      if (sat.isCluttered) { penalty += 18; flags.push(`Cluttered Terrain (σ${sat.lumStd})`); }
     }
     if (realSlope >= 7) flags.push(`Steep ${realSlope}°`);
     let bonus = srcType ? 6 : 0;
-    if (sat && !sat.isWater && sat.openPct >= 50) bonus += 10;
+    if (sat && !sat.isWater && !sat.isPaved && !sat.isCluttered && sat.openPct >= 55) bonus += 10;
     const score = Math.max(5, Math.min(99, Math.round(92 + bonus - penalty)));
     const isUnscanned = !lastAnalyzedDip && !srcType && !sat;
     const hazardNote = isUnscanned
       ? "Tap Scan Hazards to verify"
-      : (flags.length ? flags.join(", ") : (sat && sat.openPct >= 50 ? `Open Clearing (${sat.openPct}% Sat)` : (srcType ? `Open ${srcType}` : "Verify Aerial")));
+      : (flags.length ? flags.join(", ") : (sat && sat.openPct >= 55 ? `Open Field (${sat.openPct}% Sat)` : (srcType ? `Open ${srcType}` : "Verify Aerial")));
     const grade = isUnscanned
       ? "UNSCANNED"
-      : ((isLikelyWater || nearbyPower.length || nearbyWater.length || nearbyRoad.length || (sat && sat.treePct >= 45) || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal"));
+      : ((isLikelyWater || nearbyPower.length || nearbyWater.length || nearbyRoad.length || (sat && (sat.isPaved || sat.treePct >= 35)) || realSlope >= 10 || score < 50) ? "AVOID" : (score >= 75 ? "Good" : "Marginal"));
     return { label, lat, lon, dist, slope: realSlope, elev, composition, vegetation, score, grade, hazardNote, srcType: srcType || (isUnscanned ? "Unscanned Bearing" : "Grid Fallback") };
   };
 
   let alternates = [];
   if (osmOpenZones.length) {
-    // Score real OSM open clearings within glide reach, keeping top 6 spaced >= 250m apart
+    // Score real OSM + satellite-verified open clearings within glide reach, keeping top 6 spaced >= 300m apart
     const scored = osmOpenZones
       .map(z => ({ ...z, dist: haversineM(s.dip_lat, s.dip_lon, z.lat, z.lon) }))
       .filter(z => z.dist >= 150 && z.dist <= Math.max(5000, glideBestM))
       .map((z, i) => scoreCandidate(`ALT ${i+1}`, z.lat, z.lon, z.dist, 1.2, z.type))
       .sort((a, b) => b.score - a.score);
-    for (const cand of scored) {
+    const viable = scored.filter(c => c.grade !== "AVOID");
+    const pool = viable.length > 0 ? viable : scored;
+    for (const cand of pool) {
       if (alternates.length >= 6) break;
-      if (alternates.every(a => haversineM(a.lat, a.lon, cand.lat, cand.lon) >= 250)) {
+      if (alternates.every(a => haversineM(a.lat, a.lon, cand.lat, cand.lon) >= 300)) {
         alternates.push({ ...cand, label: `ALT ${alternates.length + 1}` });
       }
     }
   }
-  if (alternates.length < 3) {
+  if (!lastAnalyzedDip && alternates.length < 3) {
     // Only add fallback bearings if OSM scan has not returned enough open clearings
     const altTemplates = [
       { brg: 0, dist: 600, slope: 1.8 }, { brg: 60, dist: 1200, slope: 1.4 },
