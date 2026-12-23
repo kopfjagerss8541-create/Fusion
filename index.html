@@ -168,15 +168,31 @@
             </div>
           </div>
 
-          <div class="p-2 rounded-xl bg-[#0d1520] border border-[#243447] flex items-center justify-between gap-2">
-            <label for="inp-landing-pattern" class="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 shrink-0">Landing Pattern</label>
-            <select id="inp-landing-pattern" class="flex-1 text-[11px] py-1 px-1.5">
-              <option value="left_rect">Left-Hand Rectangular</option>
-              <option value="right_rect">Right-Hand Rectangular</option>
-              <option value="mod_rect">Modified Rectangular</option>
-              <option value="straight_in">Straight-In Approach</option>
-              <option value="off">Off (Hidden)</option>
-            </select>
+          <div class="p-2 rounded-xl bg-[#0d1520] border border-[#243447] space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="inp-landing-pattern" class="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 shrink-0">Landing Pattern</label>
+              <select id="inp-landing-pattern" class="flex-1 text-[11px] py-1 px-1.5">
+                <option value="left_rect">Left-Hand Rectangular</option>
+                <option value="right_rect">Right-Hand Rectangular</option>
+                <option value="mod_rect">Modified Rectangular</option>
+                <option value="straight_in">Straight-In Approach</option>
+                <option value="off">Off (Hidden)</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-[9.5px]">
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Downwind (ft)</span>
+                <input id="inp-lp-alt-dw" type="number" step="50" min="100" max="5000" value="1000" class="w-full font-mono text-[10.5px] py-0.5 px-1.5" />
+              </label>
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Base Turn (ft)</span>
+                <input id="inp-lp-alt-base" type="number" step="50" min="100" max="4000" value="600" class="w-full font-mono text-[10.5px] py-0.5 px-1.5" />
+              </label>
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Final Turn (ft)</span>
+                <input id="inp-lp-alt-final" type="number" step="50" min="50" max="3000" value="300" class="w-full font-mono text-[10.5px] py-0.5 px-1.5" />
+              </label>
+            </div>
           </div>
 
           <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
@@ -1539,9 +1555,24 @@ function renderAll() {
       }).addTo(overlayGroup);
     };
 
+    const altDW = Math.round(Number(state.lp_alt_dw_ft) || 1000);
+    const altBase = Math.round(Number(state.lp_alt_base_ft) || 600);
+    const altFinal = Math.round(Number(state.lp_alt_final_ft) || 300);
+    const turnPin = (pt, txt, col) => {
+      L.circleMarker(pt, { radius: 4, color: "#0b1117", weight: 1.5, fillColor: col, fillOpacity: 1 }).addTo(overlayGroup);
+      L.marker(pt, {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(15,23,42,0.94);border:1px solid ${col};color:#fff;border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;font-family:monospace;white-space:nowrap;transform:translateY(-13px);">${txt}</div>`,
+          iconSize: [50, 14], iconAnchor: [25, 7]
+        })
+      }).addTo(overlayGroup);
+    };
+
     if (lpMode === "straight_in") {
       L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(overlayGroup);
-      L.circleMarker(finalStart, { radius: 4, color: "#0b1117", weight: 1, fillColor: "#e879f9", fillOpacity: 1 }).addTo(overlayGroup);
+      turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
       legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL (STRAIGHT-IN)", "#f0abfc");
     } else {
       // Left-hand pattern: base turns LEFT onto final => downwind is to the LEFT of final when looking into wind
@@ -1556,9 +1587,10 @@ function renderAll() {
       L.polyline([baseStart, finalStart], { color: "#d946ef", weight: 3, dashArray: "4 4", opacity: 0.92 }).addTo(overlayGroup);
       L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#f0abfc", weight: 3.8, opacity: 0.98 }).addTo(overlayGroup);
 
-      [dwStart, baseStart, finalStart].forEach(pt => {
-        L.circleMarker(pt, { radius: 3.5, color: "#0b1117", weight: 1, fillColor: "#e879f9", fillOpacity: 1 }).addTo(overlayGroup);
-      });
+      turnPin(dwStart, `${altDW} ft`, "#c084fc");
+      turnPin(baseStart, `${altBase} ft`, "#e879f9");
+      turnPin(finalStart, `${altFinal} ft`, "#f0abfc");
+
       legLabel(dwStart, baseStart, `DOWNWIND (${turnTag})`, "#c084fc");
       legLabel(baseStart, finalStart, `BASE (${turnTag})`, "#e879f9");
       legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL", "#f0abfc");
@@ -1897,6 +1929,9 @@ function syncInputs() {
   set("inp-jump-type", state.jump_type);
   set("inp-mission-mode", state.mission_mode || "TRAINING");
   set("inp-landing-pattern", state.landing_pattern || "left_rect");
+  set("inp-lp-alt-dw", state.lp_alt_dw_ft ?? 1000);
+  set("inp-lp-alt-base", state.lp_alt_base_ft ?? 600);
+  set("inp-lp-alt-final", state.lp_alt_final_ft ?? 300);
   set("inp-dip-mgrs", MGRS.toMGRS(state.dip_lat, state.dip_lon));
   set("inp-dip-lat", Number(state.dip_lat).toFixed(6));
   set("inp-dip-lon", Number(state.dip_lon).toFixed(6));
@@ -1985,6 +2020,10 @@ document.getElementById("inp-name").addEventListener("input", e => { state.missi
 document.getElementById("inp-jump-type").addEventListener("change", e => { state.jump_type = e.target.value; saveState(); renderAll(); });
 document.getElementById("inp-mission-mode").addEventListener("change", e => { state.mission_mode = e.target.value; saveState(); renderAll(); showToast(`Mode: ${e.target.value}`); });
 document.getElementById("inp-landing-pattern").addEventListener("change", e => { state.landing_pattern = e.target.value; saveState(); renderAll(); showToast(`Pattern: ${e.target.options[e.target.selectedIndex].text}`); });
+[["inp-lp-alt-dw", "lp_alt_dw_ft"], ["inp-lp-alt-base", "lp_alt_base_ft"], ["inp-lp-alt-final", "lp_alt_final_ft"]].forEach(([id, key]) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("change", e => { state[key] = Number(e.target.value) || 0; saveState(); renderAll(); });
+});
 document.getElementById("inp-route-wps").addEventListener("input", e => { state.route_waypoints_text = e.target.value; saveState(); renderAll(); });
 bindNum("inp-dip-lat", "dip_lat"); bindNum("inp-dip-lon", "dip_lon");
 bindNum("inp-exit-alt", "exit_alt_ft_agl"); bindNum("inp-open-alt", "open_alt_ft_agl");
