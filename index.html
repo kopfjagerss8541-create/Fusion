@@ -168,6 +168,17 @@
             </div>
           </div>
 
+          <div class="p-2 rounded-xl bg-[#0d1520] border border-[#243447] flex items-center justify-between gap-2">
+            <label for="inp-landing-pattern" class="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 shrink-0">Landing Pattern</label>
+            <select id="inp-landing-pattern" class="flex-1 text-[11px] py-1 px-1.5">
+              <option value="left_rect">Left-Hand Rectangular</option>
+              <option value="right_rect">Right-Hand Rectangular</option>
+              <option value="mod_rect">Modified Rectangular</option>
+              <option value="straight_in">Straight-In Approach</option>
+              <option value="off">Off (Hidden)</option>
+            </select>
+          </div>
+
           <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold text-rose-400 uppercase tracking-wider">DIP (Target Impact Point)</span>
@@ -1502,6 +1513,57 @@ function renderAll() {
       }).addTo(overlayGroup);
     });
   }
+  // Canopy Landing Pattern relative to surface wind (lowest wind layer)
+  const lpMode = state.landing_pattern || "left_rect";
+  if (lpMode !== "off" && !cleanMode) {
+    const sSorted = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+    const sWind = sSorted[0] || { dir_from_deg: 270, speed_kt: 6 };
+    const intoWind = (Number(sWind.dir_from_deg) || 0) % 360; // Final heading (toward DIP)
+    const downwindHdg = (intoWind + 180) % 360;                // Downwind heading (with wind)
+    const finalStartDist = lpMode === "straight_in" ? 550 : (lpMode === "mod_rect" ? 260 : 340);
+    const baseLenM = lpMode === "mod_rect" ? 200 : 280;
+    const downwindLenM = lpMode === "mod_rect" ? 460 : 360;
+
+    // Final leg always starts downwind of DIP and flies INTO the wind toward DIP
+    const finalStart = offsetLatLon(s.dip.lat, s.dip.lon, downwindHdg, finalStartDist);
+    const legLabel = (ptA, ptB, txt, col) => {
+      const mLat = (ptA[0] + ptB[0]) / 2;
+      const mLon = (ptA[1] + ptB[1]) / 2;
+      L.marker([mLat, mLon], {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(15,23,42,0.92);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;white-space:nowrap;letter-spacing:0.03em;">${txt}</div>`,
+          iconSize: [58, 14], iconAnchor: [29, 7]
+        })
+      }).addTo(overlayGroup);
+    };
+
+    if (lpMode === "straight_in") {
+      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(overlayGroup);
+      L.circleMarker(finalStart, { radius: 4, color: "#0b1117", weight: 1, fillColor: "#e879f9", fillOpacity: 1 }).addTo(overlayGroup);
+      legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL (STRAIGHT-IN)", "#f0abfc");
+    } else {
+      // Left-hand pattern: base turns LEFT onto final => downwind is to the LEFT of final when looking into wind
+      // Right-hand pattern: base turns RIGHT onto final => downwind is to the RIGHT of final when looking into wind
+      const isRight = lpMode === "right_rect";
+      const sideBrg = isRight ? (intoWind + 90) % 360 : (intoWind - 90 + 360) % 360;
+      const baseStart = offsetLatLon(finalStart[0], finalStart[1], sideBrg, baseLenM);
+      const dwStart = offsetLatLon(baseStart[0], baseStart[1], intoWind, downwindLenM);
+      const turnTag = isRight ? "R" : (lpMode === "mod_rect" ? "MOD" : "L");
+
+      L.polyline([dwStart, baseStart], { color: "#c084fc", weight: 3, dashArray: "6 5", opacity: 0.92 }).addTo(overlayGroup);
+      L.polyline([baseStart, finalStart], { color: "#d946ef", weight: 3, dashArray: "4 4", opacity: 0.92 }).addTo(overlayGroup);
+      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#f0abfc", weight: 3.8, opacity: 0.98 }).addTo(overlayGroup);
+
+      [dwStart, baseStart, finalStart].forEach(pt => {
+        L.circleMarker(pt, { radius: 3.5, color: "#0b1117", weight: 1, fillColor: "#e879f9", fillOpacity: 1 }).addTo(overlayGroup);
+      });
+      legLabel(dwStart, baseStart, `DOWNWIND (${turnTag})`, "#c084fc");
+      legLabel(baseStart, finalStart, `BASE (${turnTag})`, "#e879f9");
+      legLabel(finalStart, [s.dip.lat, s.dip.lon], "FINAL", "#f0abfc");
+    }
+  }
   if (show("sticks")) {
     s.sticks.forEach(st => L.circleMarker([st.lat, st.lon], { radius: 4, color: "#fff", weight: 1, fillColor: "#a855f7", fillOpacity: 0.9 }).bindTooltip(st.label).addTo(overlayGroup));
   }
@@ -1834,6 +1896,7 @@ function syncInputs() {
   set("inp-name", state.mission_name);
   set("inp-jump-type", state.jump_type);
   set("inp-mission-mode", state.mission_mode || "TRAINING");
+  set("inp-landing-pattern", state.landing_pattern || "left_rect");
   set("inp-dip-mgrs", MGRS.toMGRS(state.dip_lat, state.dip_lon));
   set("inp-dip-lat", Number(state.dip_lat).toFixed(6));
   set("inp-dip-lon", Number(state.dip_lon).toFixed(6));
@@ -1921,6 +1984,7 @@ const bindNum = (id, key) => document.getElementById(id).addEventListener("input
 document.getElementById("inp-name").addEventListener("input", e => { state.mission_name = e.target.value; saveState(); });
 document.getElementById("inp-jump-type").addEventListener("change", e => { state.jump_type = e.target.value; saveState(); renderAll(); });
 document.getElementById("inp-mission-mode").addEventListener("change", e => { state.mission_mode = e.target.value; saveState(); renderAll(); showToast(`Mode: ${e.target.value}`); });
+document.getElementById("inp-landing-pattern").addEventListener("change", e => { state.landing_pattern = e.target.value; saveState(); renderAll(); showToast(`Pattern: ${e.target.options[e.target.selectedIndex].text}`); });
 document.getElementById("inp-route-wps").addEventListener("input", e => { state.route_waypoints_text = e.target.value; saveState(); renderAll(); });
 bindNum("inp-dip-lat", "dip_lat"); bindNum("inp-dip-lon", "dip_lon");
 bindNum("inp-exit-alt", "exit_alt_ft_agl"); bindNum("inp-open-alt", "open_alt_ft_agl");
