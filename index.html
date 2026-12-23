@@ -319,8 +319,71 @@
             <div class="flex items-center gap-1.5 pb-1.5 border-b border-[#1d2b3a]"><label class="text-[10px] text-slate-400 shrink-0">HARP Rings (s):</label><input id="inp-harp-rings-quick" type="text" class="flex-1 font-mono text-[11px] py-0.5 px-1.5" placeholder="30, 60, 120, 180" /></div>
             <div id="layer-toggles" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
           </div>
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-emerald-500/35 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Offline Map Pack Downloader</span>
+              <span id="offline-cached-stat" class="text-[9.5px] font-mono text-slate-300">Checking cache…</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Download Area</span>
+                <select id="sel-offline-area" class="text-[11px] py-1 px-1.5">
+                  <option value="mission">Mission + Buffer</option>
+                  <option value="view">Current Map View</option>
+                  <option value="radius">Radius Around DIP</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Layers</span>
+                <select id="sel-offline-layers" class="text-[11px] py-1 px-1.5">
+                  <option value="both">Both (Sat + Topo)</option>
+                  <option value="sat">Satellite Only</option>
+                  <option value="topo">Topo Only</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
+              <label id="wrap-offline-buf" class="flex flex-col gap-0.5">
+                <span id="lbl-offline-dist" class="text-slate-400">Buffer (km)</span>
+                <input id="inp-offline-km" type="number" step="0.5" min="0.5" max="30" value="1.5" class="text-[11px] py-1 px-1.5 font-mono" />
+              </label>
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Min Zoom</span>
+                <select id="sel-offline-zmin" class="text-[11px] py-1 px-1.5 font-mono">
+                  <option value="8">z8</option>
+                  <option value="10" selected>z10</option>
+                  <option value="12">z12</option>
+                  <option value="13">z13</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-0.5">
+                <span class="text-slate-400">Max Zoom</span>
+                <select id="sel-offline-zmax" class="text-[11px] py-1 px-1.5 font-mono">
+                  <option value="15">z15</option>
+                  <option value="16">z16</option>
+                  <option value="17" selected>z17</option>
+                  <option value="18">z18</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-slate-300 font-mono">
+              <span id="offline-estimate">Estimate: calculating…</span>
+              <span id="offline-prog-txt" class="text-emerald-300"></span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div id="offline-prog-bar" class="h-full bg-emerald-400 transition-all duration-150" style="width:0%"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button id="btn-offline-download" class="col-span-2 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px]">Download Offline Tiles</button>
+              <button id="btn-offline-cancel" class="hidden col-span-2 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px]">Cancel Download</button>
+              <button id="btn-offline-clear" class="py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-rose-300 font-semibold text-[11px]">Clear</button>
+            </div>
+            <p class="text-[9.5px] text-slate-400 leading-snug">
+              Downloads both Esri World Imagery &amp; World Topo directly into a persistent device cache (<code class="text-slate-300">fusion-amp-tiles-v1</code>) that survives app updates.
+            </p>
+          </div>
           <p class="text-[10px] text-slate-400 leading-relaxed">
-            This PWA uses Esri Satellite & Topo imagery with 2D tactical glide/drift cones, rings, vectors, and risk heatmaps. Cesium 3D globe streaming is omitted because it requires a private Ion token and heavy WebGL memory on iPhone.
+            This PWA uses Esri Satellite &amp; Topo imagery with 2D tactical glide/drift cones, rings, vectors, and risk heatmaps. Cesium 3D globe streaming is omitted because it requires a private Ion token and heavy WebGL memory on iPhone.
           </p>
         </section>
 
@@ -2004,12 +2067,196 @@ document.getElementById("btn-aerial-focus").addEventListener("click", () => {
   document.getElementById("aerial-modal").classList.add("hidden");
 });
 
+// ==================== OFFLINE MAP PACK DOWNLOADER ====================
+const OFFLINE_TILE_CACHE = "fusion-amp-tiles-v1";
+let offlineAbort = false;
+
+function latLonToTileXY(lat, lon, z) {
+  const n = Math.pow(2, z);
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = clampedLat * Math.PI / 180;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n);
+  return {
+    x: Math.max(0, Math.min(n - 1, x)),
+    y: Math.max(0, Math.min(n - 1, y))
+  };
+}
+
+function getOfflineBounds() {
+  const mode = document.getElementById("sel-offline-area")?.value || "mission";
+  const km = Math.max(0.5, Number(document.getElementById("inp-offline-km")?.value || 1.5));
+  const s = lastSolution || computeMissionAnalysis(state);
+  if (mode === "view" && typeof map !== "undefined") {
+    const b = map.getBounds();
+    return { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
+  }
+  if (mode === "radius") {
+    const rM = km * 1000;
+    const nPt = offsetLatLon(s.dip.lat, s.dip.lon, 0, rM);
+    const sPt = offsetLatLon(s.dip.lat, s.dip.lon, 180, rM);
+    const ePt = offsetLatLon(s.dip.lat, s.dip.lon, 90, rM);
+    const wPt = offsetLatLon(s.dip.lat, s.dip.lon, 270, rM);
+    return { s: sPt[0], n: nPt[0], w: wPt[1], e: ePt[1] };
+  }
+  // mission + buffer
+  const pts = [s.dip, s.op, s.prp, s.harp, ...(s.alternates || [])].filter(Boolean);
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  pts.forEach(p => {
+    minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+    minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+  });
+  const dLat = km / 111.32;
+  const dLon = km / (111.32 * Math.max(0.2, Math.cos(((minLat + maxLat) / 2) * Math.PI / 180)));
+  return { s: minLat - dLat, n: maxLat + dLat, w: minLon - dLon, e: maxLon + dLon };
+}
+
+function buildOfflineTileUrls() {
+  const bounds = getOfflineBounds();
+  const zMin = Number(document.getElementById("sel-offline-zmin")?.value || 10);
+  const zMaxRaw = Number(document.getElementById("sel-offline-zmax")?.value || 17);
+  const zMax = Math.max(zMin, zMaxRaw);
+  const layerMode = document.getElementById("sel-offline-layers")?.value || "both";
+  const templates = [];
+  if (layerMode === "both" || layerMode === "sat") {
+    templates.push("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}");
+  }
+  if (layerMode === "both" || layerMode === "topo") {
+    templates.push("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}");
+  }
+  let count = 0;
+  const urls = [];
+  const cap = 15000;
+  for (let z = zMin; z <= zMax; z++) {
+    const p1 = latLonToTileXY(bounds.n, bounds.w, z);
+    const p2 = latLonToTileXY(bounds.s, bounds.e, z);
+    const x0 = Math.min(p1.x, p2.x), x1 = Math.max(p1.x, p2.x);
+    const y0 = Math.min(p1.y, p2.y), y1 = Math.max(p1.y, p2.y);
+    const layerCount = (x1 - x0 + 1) * (y1 - y0 + 1) * templates.length;
+    count += layerCount;
+    if (urls.length < cap) {
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          for (const t of templates) {
+            if (urls.length >= cap) break;
+            urls.push(t.replace("{z}", z).replace("{y}", y).replace("{x}", x));
+          }
+        }
+      }
+    }
+  }
+  return { count, urls, capped: count > cap };
+}
+
+function updateOfflineEstimate() {
+  const estEl = document.getElementById("offline-estimate");
+  const mode = document.getElementById("sel-offline-area")?.value || "mission";
+  const lbl = document.getElementById("lbl-offline-dist");
+  const wrap = document.getElementById("wrap-offline-buf");
+  if (lbl) lbl.textContent = mode === "radius" ? "Radius (km)" : "Buffer (km)";
+  if (wrap) wrap.style.opacity = mode === "view" ? "0.4" : "1";
+  if (!estEl) return;
+  const { count, capped } = buildOfflineTileUrls();
+  const estMb = ((count * 26) / 1024).toFixed(1);
+  estEl.textContent = capped
+    ? `Est: ${count.toLocaleString()} tiles (~${estMb} MB, cap 15k)`
+    : `Est: ${count.toLocaleString()} tiles (~${estMb} MB)`;
+}
+
+async function refreshOfflineTileStats() {
+  const statEl = document.getElementById("offline-cached-stat");
+  if (!statEl) return;
+  if (!("caches" in window)) { statEl.textContent = "Cache API unavailable"; return; }
+  try {
+    const cache = await caches.open(OFFLINE_TILE_CACHE);
+    const keys = await cache.keys();
+    const estMb = ((keys.length * 26) / 1024).toFixed(1);
+    statEl.textContent = `${keys.length.toLocaleString()} cached (~${estMb} MB)`;
+  } catch (e) {
+    statEl.textContent = "Cache ready";
+  }
+}
+
+async function downloadOfflineTiles() {
+  if (!("caches" in window)) { showToast("Offline Cache API not supported in this browser"); return; }
+  const { urls, capped } = buildOfflineTileUrls();
+  if (!urls.length) return;
+  if (capped) showToast("Area exceeds 15,000 tiles — caching first 15,000. Lower Max Zoom or shrink radius.");
+  offlineAbort = false;
+  const btnDl = document.getElementById("btn-offline-download");
+  const btnCn = document.getElementById("btn-offline-cancel");
+  const bar = document.getElementById("offline-prog-bar");
+  const txt = document.getElementById("offline-prog-txt");
+  btnDl.classList.add("hidden");
+  btnCn.classList.remove("hidden");
+
+  const cache = await caches.open(OFFLINE_TILE_CACHE);
+  let done = 0, failed = 0;
+  const total = urls.length;
+  const concurrency = 6;
+  let idx = 0;
+
+  async function worker() {
+    while (idx < total && !offlineAbort) {
+      const url = urls[idx++];
+      try {
+        const hit = await cache.match(url);
+        if (!hit) {
+          const res = await fetch(url);
+          if (res && (res.ok || res.type === "opaque")) {
+            await cache.put(url, res.clone());
+          } else {
+            failed++;
+          }
+        }
+      } catch (e) {
+        failed++;
+      }
+      done++;
+      if (done % 8 === 0 || done === total) {
+        const pct = Math.round((done / total) * 100);
+        bar.style.width = pct + "%";
+        txt.textContent = `${done}/${total} (${pct}%)`;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  btnCn.classList.add("hidden");
+  btnDl.classList.remove("hidden");
+  if (offlineAbort) {
+    showToast(`Download paused (${done}/${total} saved)`);
+  } else {
+    showToast(`Offline pack complete: ${done - failed}/${total} tiles saved`);
+  }
+  refreshOfflineTileStats();
+}
+
+["sel-offline-area", "sel-offline-layers", "inp-offline-km", "sel-offline-zmin", "sel-offline-zmax"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("change", updateOfflineEstimate);
+  if (el) el.addEventListener("input", updateOfflineEstimate);
+});
+document.getElementById("btn-offline-download")?.addEventListener("click", downloadOfflineTiles);
+document.getElementById("btn-offline-cancel")?.addEventListener("click", () => { offlineAbort = true; });
+document.getElementById("btn-offline-clear")?.addEventListener("click", async () => {
+  if (!("caches" in window)) return;
+  await caches.delete(OFFLINE_TILE_CACHE);
+  document.getElementById("offline-prog-bar").style.width = "0%";
+  document.getElementById("offline-prog-txt").textContent = "";
+  showToast("Offline tile cache cleared");
+  refreshOfflineTileStats();
+});
+
 // ==================== INIT ====================
 lucide.createIcons();
 syncInputs();
 renderAll();
 setTimeout(() => { map.invalidateSize(); document.getElementById("btn-recenter").click(); }, 250);
 window.addEventListener("resize", () => map.invalidateSize());
+map.on("moveend", () => { if (document.getElementById("sel-offline-area")?.value === "view") updateOfflineEstimate(); });
+updateOfflineEstimate();
+refreshOfflineTileStats();
 </script>
 </body>
 </html>
