@@ -1466,22 +1466,37 @@ function renderAll() {
     L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(overlayGroup);
   }
   if (show("windVectors")) {
-    const sortedW = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
-    const stepM = Math.max(350, Math.min(1100, s.cdDriftM / Math.max(3, sortedW.length)));
-    sortedW.forEach((w, idx) => {
-      const [baseLat, baseLon] = offsetLatLon(s.dip.lat, s.dip.lon, 270, 500 + (idx % 2) * 320);
-      const [oLat, oLon] = offsetLatLon(baseLat, baseLon, 0, idx * stepM * 0.65);
+    const openAlt = Math.max(100, Number(state.open_alt_ft_agl) || 1000);
+    const coneLen = Math.max(400, s.cdDriftM);
+    // Filter to canopy layers (<= opening altitude) so vectors reflect what jumpers encounter inside the wind cone
+    const canopyW = [...state.wind_layers]
+      .filter(w => w.alt_ft_agl <= openAlt * 1.05)
+      .sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+    const useW = canopyW.length ? canopyW : [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+    const perpLeft = (s.cdDir - 90 + 360) % 360;
+    const perpRight = (s.cdDir + 90) % 360;
+    useW.forEach((w, idx) => {
+      const frac = Math.min(0.95, Math.max(0.06, w.alt_ft_agl / openAlt));
+      const alongM = coneLen * frac;
+      const [cLat, cLon] = offsetLatLon(s.dip.lat, s.dip.lon, s.cdDir, alongM);
+      // Slight alternating lateral stagger kept strictly inside the ±18° wind cone
+      const maxHalfW = alongM * Math.tan(18 * Math.PI / 180) * 0.42;
+      const latOffsetM = Math.min(maxHalfW, 180) * (idx % 2 === 0 ? -1 : 1);
+      const [oLat, oLon] = latOffsetM !== 0
+        ? offsetLatLon(cLat, cLon, latOffsetM < 0 ? perpLeft : perpRight, Math.abs(latOffsetM))
+        : [cLat, cLon];
       const pushDeg = (w.dir_from_deg + 180) % 360;
-      const lenM = Math.max(350, w.speed_kt * 95);
+      const maxArrowM = Math.max(220, coneLen * 0.28);
+      const lenM = Math.max(160, Math.min(maxArrowM, w.speed_kt * 45));
       const [tipLat, tipLon] = offsetLatLon(oLat, oLon, pushDeg, lenM);
-      L.polyline([[oLat, oLon], [tipLat, tipLon]], { color: "#22d3ee", weight: 2.5, opacity: 0.9 }).addTo(overlayGroup);
+      L.polyline([[oLat, oLon], [tipLat, tipLon]], { color: "#22d3ee", weight: 2.5, opacity: 0.92 }).addTo(overlayGroup);
       L.circleMarker([tipLat, tipLon], { radius: 3, color: "#0b1117", weight: 1, fillColor: "#22d3ee", fillOpacity: 1 }).addTo(overlayGroup);
       const altLbl = w.alt_ft_agl >= 1000 ? `${(w.alt_ft_agl/1000).toFixed(w.alt_ft_agl%1000===0?0:1)}k` : `${Math.round(w.alt_ft_agl)}`;
       L.marker([oLat, oLon], {
         interactive: false,
         icon: L.divIcon({
           className: "",
-          html: `<div style="background:rgba(8,47,73,0.9);color:#67e8f9;border:1px solid #22d3ee;border-radius:4px;padding:0px 4px;font-size:9px;font-weight:700;font-family:monospace;white-space:nowrap;">${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt</div>`,
+          html: `<div style="background:rgba(8,47,73,0.92);color:#67e8f9;border:1px solid #22d3ee;border-radius:4px;padding:0px 4px;font-size:9px;font-weight:700;font-family:monospace;white-space:nowrap;">${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt</div>`,
           iconSize: [74, 15], iconAnchor: [37, 7]
         })
       }).addTo(overlayGroup);
