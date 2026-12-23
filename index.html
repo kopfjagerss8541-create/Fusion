@@ -616,6 +616,80 @@ async function analyzeTerrainAndHazards() {
   renderAll();
 }
 
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem("fusion_amp_elite_v3");
+    if (raw) return { ...structuredClone(DEFAULT_MISSION), ...JSON.parse(raw) };
+  } catch (e) {}
+  return structuredClone(DEFAULT_MISSION);
+}
+function saveState() {
+  try { localStorage.setItem("fusion_amp_elite_v3", JSON.stringify(state)); } catch (e) {}
+}
+
+// ==================== UNIT FORMATTER ====================
+const fmtDist = (m) => units === "MET" ? (m >= 1000 ? `${(m/1000).toFixed(2)} km` : `${Math.round(m)} m`) : `${Math.round(m * 1.09361)} yd`;
+const fmtShort = (m) => units === "MET" ? `${Math.round(m)}m` : `${Math.round(m * 1.09361)}yd`;
+
+// ==================== PURE JS MGRS CONVERTER (WGS84) ====================
+const MGRS = (() => {
+  const a = 6378137.0, f = 1 / 298.257223563, eccSq = f * (2 - f), eccP2 = eccSq / (1 - eccSq), k0 = 0.9996;
+  const SET_ORIGIN_COL = "AJSAJS", SET_ORIGIN_ROW = "AFAFAF";
+  const LAT_BANDS = "CDEFGHJKLMNPQRSTUVWX";
+  const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  function latBand(lat) {
+    if (lat < -80 || lat > 84) return "Z";
+    return LAT_BANDS[Math.min(19, Math.max(0, Math.floor((lat + 80) / 8)))];
+  }
+  function toMGRS(lat, lon, precision = 5) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "";
+    let zone = Math.floor((lon + 180) / 6) + 1;
+    if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) zone = 32;
+    const lonOrigin = (zone - 1) * 6 - 180 + 3;
+    const latRad = lat * Math.PI / 180, lonRad = lon * Math.PI / 180, lon0Rad = lonOrigin * Math.PI / 180;
+    const N = a / Math.sqrt(1 - eccSq * Math.sin(latRad) ** 2);
+    const T = Math.tan(latRad) ** 2, C = eccP2 * Math.cos(latRad) ** 2, A = Math.cos(latRad) * (lonRad - lon0Rad);
+    const M = a * ((1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256)*latRad - (3*eccSq/8 + 3*eccSq**2/32 + 45*eccSq**3/1024)*Math.sin(2*latRad) + (15*eccSq**2/256 + 45*eccSq**3/1024)*Math.sin(4*latRad) - (35*eccSq**3/3072)*Math.sin(6*latRad));
+    let easting = k0 * N * (A + (1-T+C)*A**3/6 + (5-18*T+T**2+72*C-58*eccP2)*A**5/120) + 500000;
+    let northing = k0 * (M + N*Math.tan(latRad)*(A**2/2 + (5-T+9*C+4*C**2)*A**4/24 + (61-58*T+T**2+600*C-330*eccP2)*A**6/720));
+    if (lat < 0) northing += 10000000;
+    const set = (zone - 1) % 6;
+    const colLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_COL[set]) + Math.floor(easting / 100000) - 1) % 24];
+    const rowLetter = ALPHABET[(ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + Math.floor((northing % 2000000) / 100000)) % 20];
+    const div = Math.pow(10, 5 - precision);
+    return `${zone}${latBand(lat)}${colLetter}${rowLetter}${String(Math.floor((easting%100000)/div)).padStart(precision,"0")}${String(Math.floor((northing%100000)/div)).padStart(precision,"0")}`;
+  }
+  function toLatLon(str) {
+    const clean = str.replace(/\s+/g, "").toUpperCase();
+    const m = clean.match(/^(\d{1,2})([C-HJ-NP-X])([A-HJ-NP-Z])([A-HJ-NP-V])(\d+)$/);
+    if (!m || m[5].length % 2 !== 0) return null;
+    const zone = parseInt(m[1], 10), band = m[2], half = m[5].length / 2, scale = Math.pow(10, 5 - half);
+    const eLocal = parseInt(m[5].slice(0, half), 10) * scale + scale / 2;
+    const nLocal = parseInt(m[5].slice(half), 10) * scale + scale / 2;
+    const set = (zone - 1) % 6;
+    const col = (ALPHABET.indexOf(m[3]) - ALPHABET.indexOf(SET_ORIGIN_COL[set]) + 24) % 24 + 1;
+    const row = (ALPHABET.indexOf(m[4]) - ALPHABET.indexOf(SET_ORIGIN_ROW[set]) + 20) % 20;
+    const easting = col * 100000 + eLocal;
+    const minLat = -80 + LAT_BANDS.indexOf(band) * 8;
+    const e1 = (1 - Math.sqrt(1 - eccSq)) / (1 + Math.sqrt(1 - eccSq));
+    const latApprox = (minLat + 4) * Math.PI / 180;
+    const Mapprox = a * ((1-eccSq/4-3*eccSq**2/64-5*eccSq**3/256)*latApprox - (3*eccSq/8+3*eccSq**2/32+45*eccSq**3/1024)*Math.sin(2*latApprox) + (15*eccSq**2/256+45*eccSq**3/1024)*Math.sin(4*latApprox)) * k0 + (minLat < 0 ? 10000000 : 0);
+    let northing = Math.floor(Mapprox / 2000000) * 2000000 + row * 100000 + nLocal;
+    if (northing - Mapprox > 1000000) northing -= 2000000;
+    if (Mapprox - northing > 1000000) northing += 2000000;
+    const y = band < "N" ? northing - 10000000 : northing, x = easting - 500000;
+    const mu = (y / k0) / (a * (1 - eccSq/4 - 3*eccSq**2/64 - 5*eccSq**3/256));
+    const phi1 = mu + (3*e1/2 - 27*e1**3/32)*Math.sin(2*mu) + (21*e1**2/16 - 55*e1**4/32)*Math.sin(4*mu) + (151*e1**3/96)*Math.sin(6*mu);
+    const N1 = a / Math.sqrt(1 - eccSq * Math.sin(phi1)**2), T1 = Math.tan(phi1)**2, C1 = eccP2 * Math.cos(phi1)**2;
+    const R1 = a * (1 - eccSq) / Math.pow(1 - eccSq * Math.sin(phi1)**2, 1.5), D = x / (N1 * k0);
+    const lat = (phi1 - (N1*Math.tan(phi1)/R1)*(D**2/2 - (5+3*T1+10*C1-4*C1**2-9*eccP2)*D**4/24 + (61+90*T1+298*C1+45*T1**2-252*eccP2-3*C1**2)*D**6/720)) * 180 / Math.PI;
+    const lon = ((zone - 1) * 6 - 180 + 3) + ((D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1**2+8*eccP2+24*T1**2)*D**5/120) / Math.cos(phi1)) * 180 / Math.PI;
+    return Number.isFinite(lat) && Number.isFinite(lon) ? [lat, lon] : null;
+  }
+  return { toMGRS, toLatLon };
+})();
+
 // ==================== GEOMETRY & JUMP MATH ====================
 const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
