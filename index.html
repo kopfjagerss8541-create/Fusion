@@ -1372,6 +1372,7 @@ function computeMissionAnalysis(s) {
 // ==================== LEAFLET MAP ====================
 const map = L.map("map", { zoomControl: true }).setView([state.dip_lat, state.dip_lon], 12);
 const tileSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri" }).addTo(map);
+const tileLabels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { pane: "overlayPane", opacity: 0.92 }).addTo(map);
 const tileTopo = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri" });
 const tileUsgsImg = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; USGS National Map" });
 const tileUsgsTopo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; USGS National Map" });
@@ -2014,7 +2015,7 @@ function parseMarkSchulzeJson(data) {
   const alts = Array.isArray(data.altFt) ? data.altFt : (Array.isArray(data.altFtRaw) ? data.altFtRaw : []);
   const dirs = data.direction || data.directionRaw || {};
   const spds = data.speed || data.speedRaw || {};
-  const maxAlt = Math.max((Number(state.exit_alt_ft_agl) || 10000) + 2000, 12000);
+  const maxAlt = Math.max((Number(state.exit_alt_ft_agl) || 10000) + 2000, 35000);
   const out = [];
   for (const a of alts) {
     const alt = Number(a);
@@ -2059,13 +2060,17 @@ async function fetchOpenMeteo() {
   document.getElementById("ms-helper").classList.add("hidden");
   const st = document.getElementById("wind-model-status");
   st.textContent = "Fetching…";
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${state.dip_lat.toFixed(4)}&longitude=${state.dip_lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m&hourly=wind_speed_10m,wind_direction_10m,wind_speed_80m,wind_direction_80m,wind_speed_120m,wind_direction_120m,wind_speed_925hPa,wind_direction_925hPa,wind_speed_850hPa,wind_direction_850hPa,wind_speed_700hPa,wind_direction_700hPa,wind_speed_500hPa,wind_direction_500hPa&wind_speed_unit=kn&models=${model}&forecast_days=1`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${state.dip_lat.toFixed(4)}&longitude=${state.dip_lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m&hourly=wind_speed_10m,wind_direction_10m,wind_speed_80m,wind_direction_80m,wind_speed_120m,wind_direction_120m,wind_speed_925hPa,wind_direction_925hPa,wind_speed_850hPa,wind_direction_850hPa,wind_speed_700hPa,wind_direction_700hPa,wind_speed_500hPa,wind_direction_500hPa,wind_speed_400hPa,wind_direction_400hPa,wind_speed_300hPa,wind_direction_300hPa,wind_speed_250hPa,wind_direction_250hPa,wind_speed_200hPa,wind_direction_200hPa&wind_speed_unit=kn&models=${model}&forecast_days=1`;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const h = data.hourly;
     const layers = [
+      { alt_ft_agl: 39000, spd: h.wind_speed_200hPa?.[0], dir: h.wind_direction_200hPa?.[0] },
+      { alt_ft_agl: 34000, spd: h.wind_speed_250hPa?.[0], dir: h.wind_direction_250hPa?.[0] },
+      { alt_ft_agl: 30000, spd: h.wind_speed_300hPa?.[0], dir: h.wind_direction_300hPa?.[0] },
+      { alt_ft_agl: 24000, spd: h.wind_speed_400hPa?.[0], dir: h.wind_direction_400hPa?.[0] },
       { alt_ft_agl: 18000, spd: h.wind_speed_500hPa?.[0], dir: h.wind_direction_500hPa?.[0] },
       { alt_ft_agl: 10000, spd: h.wind_speed_700hPa?.[0], dir: h.wind_direction_700hPa?.[0] },
       { alt_ft_agl: 5000,  spd: h.wind_speed_850hPa?.[0], dir: h.wind_direction_850hPa?.[0] },
@@ -2278,11 +2283,11 @@ document.getElementById("btn-clean").addEventListener("click", e => {
   cleanMode = !cleanMode; e.target.classList.toggle("bg-sky-500", cleanMode); e.target.classList.toggle("text-slate-950", cleanMode); renderAll();
 });
 document.getElementById("btn-basemap").addEventListener("click", () => {
-  [tileSat, tileTopo, tileUsgsImg, tileUsgsTopo].forEach(l => map.removeLayer(l));
+  [tileSat, tileTopo, tileUsgsImg, tileUsgsTopo, tileLabels].forEach(l => map.removeLayer(l));
   if (basemapMode === "sat") { tileTopo.addTo(map); basemapMode = "topo"; document.getElementById("basemap-label").textContent = "Esri Topo"; }
-  else if (basemapMode === "topo") { tileUsgsImg.addTo(map); basemapMode = "usgs_img"; document.getElementById("basemap-label").textContent = "USGS Img"; }
+  else if (basemapMode === "topo") { tileUsgsImg.addTo(map); tileLabels.addTo(map); basemapMode = "usgs_img"; document.getElementById("basemap-label").textContent = "USGS Img"; }
   else if (basemapMode === "usgs_img") { tileUsgsTopo.addTo(map); basemapMode = "usgs_topo"; document.getElementById("basemap-label").textContent = "USGS Topo"; }
-  else { tileSat.addTo(map); basemapMode = "sat"; document.getElementById("basemap-label").textContent = "Satellite"; }
+  else { tileSat.addTo(map); tileLabels.addTo(map); basemapMode = "sat"; document.getElementById("basemap-label").textContent = "Satellite"; }
 });
 document.getElementById("btn-grid-toggle").addEventListener("click", () => {
   const c = [500, 250, 100, 0]; gridSpacingM = c[(c.indexOf(gridSpacingM)+1)%c.length];
@@ -2478,6 +2483,7 @@ function buildOfflineTileUrls() {
   const templates = [];
   if (layerMode === "both" || layerMode === "sat") {
     templates.push("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}");
+    templates.push("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}");
   }
   if (layerMode === "both" || layerMode === "topo") {
     templates.push("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}");
