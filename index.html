@@ -204,6 +204,7 @@
             <div class="grid grid-cols-2 gap-1.5">
               <div><label class="block text-[9px] text-slate-400">Stick Count</label><input id="inp-sticks" type="number" min="1" max="8" class="w-full font-mono" /></div>
               <div><label class="block text-[9px] text-slate-400">Stick Sep (s)</label><input id="inp-stick-sep" type="number" min="0" step="0.5" class="w-full font-mono" /></div>
+              <div class="col-span-2"><label class="block text-[9px] text-slate-400">HARP Ring Times (sec, comma-sep)</label><input id="inp-harp-rings" type="text" placeholder="30, 60, 120, 180" class="w-full font-mono" /></div>
             </div>
           </div>
 
@@ -214,7 +215,7 @@
 
           <div class="grid grid-cols-2 gap-2">
             <button id="btn-save-mission" class="py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">Save Mission Values</button>
-            <button id="btn-run-analysis" class="py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Run Full Analysis</button>
+            <button id="btn-analyze-osm" class="py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">Analyze Terrain &amp; Hazards</button>
           </div>
         </section>
 
@@ -301,7 +302,8 @@
               <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Map Overlays & Viewer Controls</span>
               <button id="btn-layers-all" class="text-[10px] text-sky-300 font-semibold">Reset All On</button>
             </div>
-            <div id="layer-toggles" class="grid grid-cols-2 gap-1.5 text-[11px]"></div>
+            <div class="flex items-center gap-1.5 pb-1.5 border-b border-[#1d2b3a]"><label class="text-[10px] text-slate-400 shrink-0">HARP Rings (s):</label><input id="inp-harp-rings-quick" type="text" class="flex-1 font-mono text-[11px] py-0.5 px-1.5" placeholder="30, 60, 120, 180" /></div>
+            <div id="layer-toggles" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
           </div>
           <p class="text-[10px] text-slate-400 leading-relaxed">
             This PWA uses Esri Satellite & Topo imagery with 2D tactical glide/drift cones, rings, vectors, and risk heatmaps. Cesium 3D globe streaming is omitted because it requires a private Ion token and heavy WebGL memory on iPhone.
@@ -388,6 +390,7 @@ const DEFAULT_MISSION = {
   canopy_drift_k: 36.0,
   canopy_safety_factor_kft: 2.0,
   route_waypoints_text: "",
+  harp_ring_times_s: "30, 60, 120, 180",
   wind_layers: [
     { alt_ft_agl: 12000, dir_from_deg: 234, speed_kt: 13 },
     { alt_ft_agl: 10000, dir_from_deg: 248, speed_kt: 14 },
@@ -411,19 +414,19 @@ const CANOPY_PRESETS = {
 };
 
 const LAYER_DEFS = [
-  ["flightPath", "Aircraft Track"],
-  ["ffPath", "Freefall Path"],
-  ["cdPath", "Canopy Path"],
-  ["refs", "DIP / OP / PRP / HARP"],
-  ["sticks", "Stick Markers"],
-  ["timeRings", "HARP Time Rings"],
-  ["windVectors", "Wind Vectors"],
-  ["windCone", "Wind Cone"],
-  ["glideRings", "Glide Rings (Best/Min)"],
-  ["zeroWind", "Zero-Wind Circle"],
-  ["alternates", "Alternate DZs"],
-  ["hazards", "Hazards & Risk Heat"],
-  ["route", "HAHO Waypoints"]
+  ["flightPath",  "Aircraft Track",        `<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="5 3"/></svg>`],
+  ["ffPath",      "Freefall Path",         `<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#38bdf8" stroke-width="3"/></svg>`],
+  ["cdPath",      "Canopy Path",           `<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#f59e0b" stroke-width="3"/></svg>`],
+  ["refs",        "DIP / OP / PRP / HARP", `<svg width="24" height="12"><circle cx="4" cy="6" r="3" fill="#e11d48"/><circle cx="10" cy="6" r="3" fill="#d97706"/><circle cx="16" cy="6" r="3" fill="#0284c7"/><circle cx="21" cy="6" r="3" fill="#16a34a"/></svg>`],
+  ["sticks",      "Stick Markers",         `<svg width="24" height="12"><circle cx="6" cy="6" r="3.5" fill="#a855f7" stroke="#fff" stroke-width="1"/><circle cx="16" cy="6" r="3.5" fill="#a855f7" stroke="#fff" stroke-width="1"/></svg>`],
+  ["timeRings",   "HARP Time Rings",       `<svg width="24" height="14"><circle cx="12" cy="7" r="6" fill="none" stroke="#4ade80" stroke-width="2" stroke-dasharray="3 2"/><circle cx="12" cy="7" r="3" fill="none" stroke="#a3e635" stroke-width="1.5"/></svg>`],
+  ["windVectors", "Wind Vectors (All Alt)",`<svg width="24" height="12"><line x1="2" y1="6" x2="18" y2="6" stroke="#22d3ee" stroke-width="2.2"/><polygon points="18,2 24,6 18,10" fill="#22d3ee"/></svg>`],
+  ["windCone",    "Wind Cone",             `<svg width="24" height="14"><polygon points="2,7 22,1 22,13" fill="#f59e0b" fill-opacity="0.3" stroke="#f59e0b" stroke-width="1.2"/></svg>`],
+  ["glideRings",  "Glide Rings (Best/Min)",`<svg width="24" height="14"><circle cx="12" cy="7" r="6" fill="none" stroke="#22c55e" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="12" cy="7" r="3.2" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="2 2"/></svg>`],
+  ["zeroWind",    "Zero-Wind Circle",      `<svg width="24" height="14"><circle cx="12" cy="7" r="5.5" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.5"/></svg>`],
+  ["alternates",  "Alternate DZs",         `<svg width="24" height="12"><circle cx="6" cy="6" r="4" fill="#22c55e" stroke="#fff" stroke-width="1"/><circle cx="18" cy="6" r="4" fill="#ef4444" stroke="#fff" stroke-width="1"/></svg>`],
+  ["hazards",     "Hazards & Risk Heat",   `<svg width="24" height="14"><polygon points="12,1 22,13 2,13" fill="#ef4444" stroke="#fff" stroke-width="1"/></svg>`],
+  ["route",       "HAHO Waypoints",        `<svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="#c084fc" stroke-width="2.2" stroke-dasharray="4 3"/></svg>`]
 ];
 
 let layerVis = Object.fromEntries(LAYER_DEFS.map(([k]) => [k, true]));
@@ -439,6 +442,108 @@ let gpsLastFix = null;
 let gpsTrack = [];
 let windChart = null;
 let panelMode = "split";
+
+let osmHazards = []; // { kind: "power"|"water"|"wood"|"tower", label, lat, lon, coords?, distToRouteM? }
+let osmStatus = "Not yet analyzed (tap Analyze Terrain & Hazards)";
+let liveElevations = {}; // label -> meters
+let osmLoading = false;
+
+function parseRingTimes(str) {
+  const vals = String(str || "30,60,120,180").split(/[,;\s]+/).map(Number).filter(n => Number.isFinite(n) && n > 0 && n <= 3600);
+  const uniq = [...new Set(vals)].sort((a, b) => a - b);
+  return uniq.length ? uniq : [30, 60, 120, 180];
+}
+function pointToSegmentDistM(pLat, pLon, aLat, aLon, bLat, bLon) {
+  const dx = bLon - aLon, dy = bLat - aLat;
+  const t = (dx === 0 && dy === 0) ? 0 : Math.max(0, Math.min(1, ((pLon - aLon)*dx + (pLat - aLat)*dy) / (dx*dx + dy*dy)));
+  return haversineM(pLat, pLon, aLat + t*dy, aLon + t*dx);
+}
+function minDistToPathM(lat, lon, path) {
+  let best = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    best = Math.min(best, pointToSegmentDistM(lat, lon, path[i-1][0], path[i-1][1], path[i][0], path[i][1]));
+  }
+  return best;
+}
+
+async function analyzeTerrainAndHazards() {
+  if (osmLoading) return;
+  osmLoading = true;
+  osmStatus = "Querying live terrain, power lines, water & forest…";
+  showToast("Analyzing terrain & hazards…");
+  if (lastSolution) renderConsole(lastSolution);
+
+  const s = computeMissionAnalysis(state);
+  const allPts = [s.dip, s.op, s.prp, s.harp, ...s.alternates];
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  allPts.forEach(p => {
+    minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+    minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+  });
+  const pad = 0.015;
+  const bbox = `${(minLat - pad).toFixed(4)},${(minLon - pad).toFixed(4)},${(maxLat + pad).toFixed(4)},${(maxLon + pad).toFixed(4)}`;
+
+  // 1) Fetch real ground elevations from Open-Meteo Elevation API
+  try {
+    const lats = allPts.map(p => p.lat.toFixed(5)).join(",");
+    const lons = allPts.map(p => p.lon.toFixed(5)).join(",");
+    const eRes = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`);
+    if (eRes.ok) {
+      const eJson = await eRes.json();
+      if (Array.isArray(eJson.elevation) && eJson.elevation.length === allPts.length) {
+        state.dip_elev_m = Math.round(eJson.elevation[0]);
+        liveElevations["DIP"] = eJson.elevation[0];
+        s.alternates.forEach((a, idx) => { liveElevations[a.label] = Math.round(eJson.elevation[idx + 4]); });
+      }
+    }
+  } catch (e) {}
+
+  // 2) Fetch live hazards from OpenStreetMap Overpass API
+  const query = `[out:json][timeout:18];(
+    way["power"~"line|minor_line"](${bbox});
+    node["power"~"substation|tower"](${bbox});
+    way["power"="substation"](${bbox});
+    node["man_made"~"tower|mast"](${bbox});
+    way["natural"="water"](${bbox});
+    relation["natural"="water"](${bbox});
+    way["natural"="wood"](${bbox});
+    way["landuse"="forest"](${bbox});
+  );out center 80;`;
+
+  try {
+    const res = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "data=" + encodeURIComponent(query)
+    });
+    if (!res.ok) throw new Error("Overpass HTTP " + res.status);
+    const data = await res.json();
+    const feats = [];
+    for (const el of (data.elements || [])) {
+      const t = el.tags || {};
+      const lat = el.lat ?? el.center?.lat;
+      const lon = el.lon ?? el.center?.lon;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      let kind = "tower", label = t.name || "Hazard";
+      if (t.power === "substation") { kind = "power"; label = t.name || "Substation"; }
+      else if (t.power === "line" || t.power === "minor_line" || t.power === "tower") { kind = "power"; label = t.power === "tower" ? "Power Tower" : "Power Line"; }
+      else if (t.natural === "water") { kind = "water"; label = t.name || "Water / Lake"; }
+      else if (t.natural === "wood" || t.landuse === "forest") { kind = "wood"; label = t.name || "Wooded / Forest"; }
+      else if (t.man_made === "tower" || t.man_made === "mast") { kind = "tower"; label = t.name || "Tower / Mast"; }
+      feats.push({ kind, label, lat, lon });
+    }
+    osmHazards = feats;
+    osmStatus = `Found ${feats.length} terrain/route hazard feature(s) via OpenStreetMap`;
+    showToast(`Analyzed: ${feats.length} hazards found`);
+  } catch (err) {
+    osmStatus = "Overpass busy or offline — using baseline slope/wind risk (" + err.message + ")";
+    showToast("Hazard check fallback: " + err.message);
+  }
+  osmLoading = false;
+  saveState();
+  renderAll();
+}
+
 
 function loadState() {
   try {
@@ -627,20 +732,48 @@ function computeMissionAnalysis(s) {
   let routeTotalM = 0;
   for (let i = 1; i < routeWps.length; i++) routeTotalM += haversineM(routeWps[i-1].lat, routeWps[i-1].lon, routeWps[i].lat, routeWps[i].lon);
 
-  // Alternate DZs generated dynamically relative to DIP
+  // Ring times (user-defined seconds) & extended aircraft ground track crossing all rings
+  const ringTimes = parseRingTimes(s.harp_ring_times_s);
+  const maxRingSec = ringTimes[ringTimes.length - 1];
+  const trackStart = offsetLatLon(harpLat, harpLon, revHdg, Math.max(totalThrow, tasMps * maxRingSec * 1.15));
+  const trackEnd = offsetLatLon(prpLat, prpLon, hdgTrue, Math.max(300, tasMps * 10));
+
+  // Alternate DZs screened against live OSM hazards (water, woods, power lines, substations)
   const altTemplates = [
-    { label: "ALT 1", brg: 0,   dist: 350,  slope: 2.3, elevDelta: 5  },
-    { label: "ALT 2", brg: 30,  dist: 900,  slope: 2.3, elevDelta: -2 },
-    { label: "ALT 3", brg: 60,  dist: 1800, slope: 1.1, elevDelta: -10 },
-    { label: "ALT 4", brg: 90,  dist: 3200, slope: 0.4, elevDelta: -8 },
-    { label: "ALT 5", brg: 120, dist: 4800, slope: 0.8, elevDelta: -19 },
-    { label: "ALT 6", brg: 150, dist: 6500, slope: 2.5, elevDelta: -35 }
+    { label: "ALT 1", brg: 0,   dist: 600,  slope: 1.8 },
+    { label: "ALT 2", brg: 45,  dist: 1200, slope: 1.4 },
+    { label: "ALT 3", brg: 90,  dist: 2000, slope: 0.8 },
+    { label: "ALT 4", brg: 135, dist: 2800, slope: 1.2 },
+    { label: "ALT 5", brg: 210, dist: 3600, slope: 1.9 },
+    { label: "ALT 6", brg: 300, dist: 4500, slope: 2.2 }
   ];
   const alternates = altTemplates.map(t => {
     const [la, lo] = offsetLatLon(s.dip_lat, s.dip_lon, t.brg, t.dist);
-    const score = Math.max(40, Math.min(98, 95 - t.slope * 4.5 - (t.dist / 1000) * 2.2));
-    return { ...t, lat: la, lon: lo, elev: Math.round((s.dip_elev_m || 136) + t.elevDelta), grade: score >= 80 ? "Good" : score >= 65 ? "Marginal" : "Poor", score: Math.round(score) };
+    const nearby = osmHazards.filter(h => haversineM(la, lo, h.lat, h.lon) <= (h.kind === "power" ? 350 : 280));
+    const powerHit = nearby.some(h => h.kind === "power");
+    const waterHit = nearby.some(h => h.kind === "water");
+    const woodHit  = nearby.some(h => h.kind === "wood");
+    const towerHit = nearby.some(h => h.kind === "tower");
+    let penalty = t.slope * 4.0 + (t.dist / 1000) * 1.8;
+    const flags = [];
+    if (powerHit) { penalty += 45; flags.push("Powerline/Sub"); }
+    if (waterHit) { penalty += 40; flags.push("Water"); }
+    if (woodHit)  { penalty += 22; flags.push("Wooded"); }
+    if (towerHit) { penalty += 20; flags.push("Tower"); }
+    const score = Math.max(10, Math.min(98, Math.round(96 - penalty)));
+    const elev = liveElevations[t.label] ?? Math.round(s.dip_elev_m || 136);
+    const hazardNote = flags.length ? flags.join(", ") : (osmHazards.length ? "Clear" : "Unverified");
+    const grade = (powerHit || waterHit || score < 50) ? "AVOID" : (score >= 78 ? "Good" : "Marginal");
+    return { ...t, lat: la, lon: lo, elev, score, grade, hazardNote, nearbyCount: nearby.length };
   }).sort((a, b) => b.score - a.score);
+
+  // Classify OSM hazards along exit-to-DIP trajectory
+  const fullJumpPath = [...ffPath, ...cdPath];
+  const routeHazards = osmHazards.map(h => {
+    const distRoute = minDistToPathM(h.lat, h.lon, fullJumpPath);
+    const distDip = haversineM(h.lat, h.lon, s.dip_lat, s.dip_lon);
+    return { ...h, distRoute, distDip, alongRoute: distRoute <= 650 || distDip <= 500 };
+  }).sort((a, b) => a.distRoute - b.distRoute);
 
   // Weather warnings & Risk scoring
   const warnings = [];
@@ -668,7 +801,8 @@ function computeMissionAnalysis(s) {
     glideBestM, glideMinM, zeroWindM, stickSpacingM, tasMps,
     dip: { lat: s.dip_lat, lon: s.dip_lon }, op: { lat: opLat, lon: opLon },
     prp: { lat: prpLat, lon: prpLon }, harp: { lat: harpLat, lon: harpLon },
-    flightPath: [[harpLat, harpLon], [prpLat, prpLon]],
+    ringTimes, routeHazards,
+    flightPath: [trackStart, [harpLat, harpLon], [prpLat, prpLon], trackEnd],
     ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
     cdPath: cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]],
     sticks, routeWps, routeTotalM, alternates,
@@ -738,15 +872,40 @@ function renderAll() {
     L.polygon([[s.dip.lat, s.dip.lon], left, right], { color: "#f59e0b", weight: 1, fillOpacity: 0.09, interactive: false }).addTo(overlayGroup);
   }
   if (show("timeRings")) {
-    [15, 30, 60].forEach(sec => {
-      L.circle([s.harp.lat, s.harp.lon], { radius: s.tasMps * sec, color: "#10b981", weight: 0.8, opacity: 0.45, dashArray: "4 4", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+    s.ringTimes.forEach((sec, idx) => {
+      const rM = s.tasMps * sec;
+      const ringCol = idx % 2 === 0 ? "#4ade80" : "#a3e635";
+      // Subtle dark halo for contrast over satellite imagery
+      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: "#000000", weight: 4, opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: ringCol, weight: 2.2, opacity: 0.95, dashArray: "7 5", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+      // Label placed right along the incoming aircraft track
+      const [lblLat, lblLon] = offsetLatLon(s.harp.lat, s.harp.lon, s.revHdg, rM);
+      L.marker([lblLat, lblLon], {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(11,17,23,0.92);color:${ringCol};border:1.5px solid ${ringCol};border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800;font-family:monospace;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.75);">-${sec}s</div>`,
+          iconSize: [38, 18], iconAnchor: [19, 9]
+        })
+      }).addTo(overlayGroup);
     });
   }
   if (show("hazards")) {
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
-    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 0, fillColor: color, fillOpacity: 0.16, interactive: false }).addTo(overlayGroup);
+    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, fillColor: color, fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
+    (s.routeHazards || []).slice(0, 40).forEach(h => {
+      const hCol = h.kind === "power" ? "#ef4444" : h.kind === "water" ? "#3b82f6" : h.kind === "wood" ? "#15803d" : "#f97316";
+      const sym = h.kind === "power" ? "⚡" : h.kind === "water" ? "💧" : h.kind === "wood" ? "🌲" : "⚠";
+      L.marker([h.lat, h.lon], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(11,17,23,0.9);border:1.5px solid ${hCol};color:#fff;border-radius:5px;padding:1px 4px;font-size:9px;font-weight:700;white-space:nowrap;">${sym} ${h.label}</div>`,
+          iconSize: [70, 16], iconAnchor: [35, 8]
+        })
+      }).addTo(overlayGroup);
+    });
   }
-  if (show("flightPath")) L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "8 6" }).addTo(overlayGroup);
+  if (show("flightPath")) { L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(overlayGroup); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(overlayGroup); }
   if (show("ffPath")) L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
   if (show("cdPath")) L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
   if (show("refs")) {
@@ -755,16 +914,43 @@ function renderAll() {
     L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).addTo(overlayGroup);
   }
   if (show("windVectors")) {
-    const end = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + 180) % 360, Math.max(400, s.cdDriftM * 0.45));
-    L.polyline([[s.dip.lat, s.dip.lon], end], { color: "#67e8f9", weight: 2, dashArray: "2 4" }).addTo(overlayGroup);
+    const sortedW = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+    const stepM = Math.max(350, Math.min(1100, s.cdDriftM / Math.max(3, sortedW.length)));
+    sortedW.forEach((w, idx) => {
+      const [baseLat, baseLon] = offsetLatLon(s.dip.lat, s.dip.lon, 270, 500 + (idx % 2) * 320);
+      const [oLat, oLon] = offsetLatLon(baseLat, baseLon, 0, idx * stepM * 0.65);
+      const pushDeg = (w.dir_from_deg + 180) % 360;
+      const lenM = Math.max(350, w.speed_kt * 95);
+      const [tipLat, tipLon] = offsetLatLon(oLat, oLon, pushDeg, lenM);
+      L.polyline([[oLat, oLon], [tipLat, tipLon]], { color: "#22d3ee", weight: 2.5, opacity: 0.9 }).addTo(overlayGroup);
+      L.circleMarker([tipLat, tipLon], { radius: 3, color: "#0b1117", weight: 1, fillColor: "#22d3ee", fillOpacity: 1 }).addTo(overlayGroup);
+      const altLbl = w.alt_ft_agl >= 1000 ? `${(w.alt_ft_agl/1000).toFixed(w.alt_ft_agl%1000===0?0:1)}k` : `${Math.round(w.alt_ft_agl)}`;
+      L.marker([oLat, oLon], {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(8,47,73,0.9);color:#67e8f9;border:1px solid #22d3ee;border-radius:4px;padding:0px 4px;font-size:9px;font-weight:700;font-family:monospace;white-space:nowrap;">${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt</div>`,
+          iconSize: [74, 15], iconAnchor: [37, 7]
+        })
+      }).addTo(overlayGroup);
+    });
   }
   if (show("sticks")) {
     s.sticks.forEach(st => L.circleMarker([st.lat, st.lon], { radius: 4, color: "#fff", weight: 1, fillColor: "#a855f7", fillOpacity: 0.9 }).bindTooltip(st.label).addTo(overlayGroup));
   }
   if (show("alternates")) {
     s.alternates.forEach(a => {
-      L.circleMarker([a.lat, a.lon], { radius: 5, color: "#fff", weight: 1.5, fillColor: a.score >= 80 ? "#22c55e" : "#f59e0b", fillOpacity: 0.95 })
-        .bindTooltip(`${a.label} (${a.score}%)`).addTo(overlayGroup);
+      const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#22c55e" : "#f59e0b";
+      L.circleMarker([a.lat, a.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: col, fillOpacity: 0.95 })
+        .bindTooltip(`${a.label} (${a.score}% — ${a.hazardNote})`).addTo(overlayGroup);
+      L.marker([a.lat, a.lon], {
+        interactive: false,
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="background:rgba(11,17,23,0.88);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 3px;font-size:8.5px;font-weight:800;white-space:nowrap;transform:translateY(-14px);">${a.label} ${a.grade==="AVOID"?"⚠":`${a.score}%`}</div>`,
+          iconSize: [54, 14], iconAnchor: [27, 7]
+        })
+      }).addTo(overlayGroup);
     });
   }
   if (show("route") && s.routeWps.length) {
@@ -891,19 +1077,20 @@ function renderConsole(s) {
 
   // Alternates Compare
   document.getElementById("sub-alts").innerHTML = `
-    <div class="flex gap-1.5">
-      <button id="btn-auto-alt" class="flex-1 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">Auto-Select Best</button>
-      <button id="btn-restore-dip" class="flex-1 py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-[10px] font-semibold">Restore Orig DIP</button>
+    <div class="flex gap-1">
+      <button id="btn-alt-analyze" class="flex-1 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold">Scan Hazards</button>
+      <button id="btn-auto-alt" class="flex-1 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">Best Safe</button>
+      <button id="btn-restore-dip" class="flex-1 py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 text-[10px] font-semibold">Orig DIP</button>
     </div>
     <div class="rounded-xl border border-[#243447] overflow-hidden">
       <table class="w-full text-[10px]">
-        <thead class="bg-[#0d141c] text-slate-400"><tr><th class="py-1 px-2 text-left">DZ</th><th>Dist</th><th>Slope</th><th>Score</th><th>Use</th></tr></thead>
+        <thead class="bg-[#0d141c] text-slate-400"><tr><th class="py-1 px-2 text-left">DZ</th><th>Dist</th><th>Terrain</th><th>Score</th><th>Use</th></tr></thead>
         <tbody class="divide-y divide-[#1d2b3a] bg-[#0d1520]">
           ${s.alternates.map((a, i) => `
             <tr>
               <td class="py-1 px-2 font-bold text-slate-200">${a.label}</td>
               <td class="text-center font-mono">${fmtShort(a.dist)}</td>
-              <td class="text-center font-mono">${a.slope}°</td>
+              <td class="text-center text-[9px] ${a.grade==='AVOID'?'text-rose-400 font-bold':'text-slate-300'}">${a.hazardNote}</td>
               <td class="text-center font-bold ${a.score>=80?'text-emerald-400':'text-amber-400'}">${a.score}%</td>
               <td class="text-center"><button data-altidx="${i}" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">Set</button></td>
             </tr>`).join("")}
@@ -915,6 +1102,7 @@ function renderConsole(s) {
     state.dip_lat = a.lat; state.dip_lon = a.lon; state.dip_slope_deg = a.slope; state.dip_grade = a.grade;
     saveState(); syncInputs(); renderAll(); showToast(`Re-planned to ${a.label}`);
   }));
+  document.getElementById("btn-alt-analyze").addEventListener("click", analyzeTerrainAndHazards);
   document.getElementById("btn-auto-alt").addEventListener("click", () => {
     const a = s.alternates[0];
     state.dip_lat = a.lat; state.dip_lon = a.lon; state.dip_slope_deg = a.slope; state.dip_grade = a.grade;
@@ -929,12 +1117,20 @@ function renderConsole(s) {
   });
 
   // Hazards
+  const rh = (s.routeHazards || []).filter(h => h.alongRoute).slice(0, 20);
   document.getElementById("sub-hazards").innerHTML = `
-    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-1.5 text-[11px]">
-      <div class="font-bold text-amber-400">Terrain & Weather Hazards</div>
-      ${s.warnings.length ? s.warnings.map(w => `<div class="text-slate-200">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("") : `<div class="text-emerald-300">No active weather shear or high-wind warnings.</div>`}
-      <div class="text-slate-400 pt-1">DIP Elevation: ${state.dip_elev_m} m · Slope: ${(state.dip_slope_deg||0).toFixed(1)}° · Grade: <strong>${state.dip_grade}</strong></div>
+    <div class="p-2.5 rounded-xl bg-[#0d1520] border border-[#243447] space-y-2 text-[11px]">
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-amber-400">Route &amp; DIP Hazards</span>
+        <button id="btn-haz-scan" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold">Scan OSM</button>
+      </div>
+      <div class="text-[10px] text-slate-400">${osmStatus}</div>
+      ${s.warnings.length ? s.warnings.map(w => `<div class="text-amber-200">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("") : `<div class="text-emerald-300">No active weather shear warnings.</div>`}
+      <div class="space-y-1 max-h-40 overflow-y-auto pt-1 border-t border-[#1d2b3a]">
+        ${rh.length ? rh.map(h => `<div class="flex justify-between text-[10px]"><span>${h.kind==="power"?"⚡":h.kind==="water"?"💧":h.kind==="wood"?"🌲":"⚠"} ${h.label}</span><span class="font-mono text-slate-400">${fmtShort(h.distRoute)} from path</span></div>`).join("") : `<div class="text-[10px] text-slate-400">No route hazards loaded yet. Tap Scan OSM.</div>`}
+      </div>
     </div>`;
+  document.getElementById("btn-haz-scan").addEventListener("click", analyzeTerrainAndHazards);
 }
 
 // ==================== LIVE OPEN-METEO WEATHER FETCH ====================
@@ -1044,6 +1240,8 @@ function syncInputs() {
   set("inp-sticks", state.stick_count);
   set("inp-stick-sep", state.stick_separation_s);
   set("inp-route-wps", state.route_waypoints_text || "");
+  set("inp-harp-rings", state.harp_ring_times_s || "30, 60, 120, 180");
+  set("inp-harp-rings-quick", state.harp_ring_times_s || "30, 60, 120, 180");
   document.getElementById("dip-grade-pill").textContent = state.dip_grade || "Good";
 }
 function showToast(msg) {
@@ -1074,10 +1272,11 @@ function buildReportText() {
 }
 
 // Build Layer Toggles UI
-document.getElementById("layer-toggles").innerHTML = LAYER_DEFS.map(([k, lbl]) => `
-  <label class="flex items-center gap-1.5 cursor-pointer py-0.5">
-    <input type="checkbox" data-layer="${k}" checked class="accent-sky-400" />
-    <span>${lbl}</span>
+document.getElementById("layer-toggles").innerHTML = LAYER_DEFS.map(([k, lbl, swatch]) => `
+  <label class="flex items-center gap-2 cursor-pointer py-1 px-1.5 rounded-lg bg-[#111923] border border-[#1d2b3a]">
+    <input type="checkbox" data-layer="${k}" checked class="accent-sky-400 shrink-0" />
+    <span class="shrink-0 flex items-center">${swatch}</span>
+    <span class="truncate text-[10.5px]">${lbl}</span>
   </label>`).join("");
 document.querySelectorAll("[data-layer]").forEach(chk => chk.addEventListener("change", () => {
   layerVis[chk.dataset.layer] = chk.checked; renderAll();
@@ -1129,7 +1328,9 @@ document.getElementById("btn-apply-mgrs").addEventListener("click", () => {
   [state.dip_lat, state.dip_lon] = res; map.setView(res, 12); saveState(); syncInputs(); renderAll();
 });
 document.getElementById("btn-save-mission").addEventListener("click", () => { saveState(); renderAll(); showToast("Mission values saved"); });
-document.getElementById("btn-run-analysis").addEventListener("click", () => { renderAll(); document.querySelector('[data-tab="console"]').click(); showToast("Full mission analysis updated"); });
+document.getElementById("btn-analyze-osm").addEventListener("click", analyzeTerrainAndHazards);
+document.getElementById("inp-harp-rings").addEventListener("input", e => { state.harp_ring_times_s = e.target.value; document.getElementById("inp-harp-rings-quick").value = e.target.value; saveState(); renderAll(); });
+document.getElementById("inp-harp-rings-quick").addEventListener("input", e => { state.harp_ring_times_s = e.target.value; document.getElementById("inp-harp-rings").value = e.target.value; saveState(); renderAll(); });
 document.getElementById("btn-fetch-wx").addEventListener("click", fetchOpenMeteo);
 document.getElementById("btn-units").addEventListener("click", e => {
   units = units === "MET" ? "IMP" : "MET"; e.target.textContent = units; renderAll();
