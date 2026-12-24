@@ -47,8 +47,8 @@
     .alt-diamond { width:14px;height:14px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.75); }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.118/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.118/Build/Cesium/Cesium.js" defer></script>
 </head>
 <body class="flex flex-col h-[100dvh] w-full overflow-hidden">
 
@@ -103,7 +103,7 @@
         </button>
         <button id="btn-open-3d" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-sky-500/50 text-[10px] font-bold text-sky-300 shadow-lg flex items-center gap-1">
           <i data-lucide="mountain" class="w-3 h-3 text-sky-400"></i>
-          <span>3D Terrain</span>
+          <span>3D Globe</span>
         </button>
       </div>
 
@@ -525,24 +525,24 @@
     </div>
   </div>
 
-  <!-- Keyless 3D Terrain Modal (MapLibre GL JS + AWS Terrarium DEM) -->
-  <div id="terrain3d-modal" class="hidden fixed inset-0 z-[2200] bg-black/90 flex flex-col">
-    <div class="flex items-center justify-between px-3 py-2 bg-[#0d141c] border-b border-[#243447] gap-2">
+  <!-- True 3D Globe & Airborne Path Modal (CesiumJS) -->
+  <div id="terrain3d-modal" class="hidden fixed inset-0 z-[2200] bg-black/95 flex flex-col">
+    <div class="flex flex-wrap items-center justify-between px-3 py-2 bg-[#0d141c] border-b border-[#243447] gap-2">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0">3D TERRAIN</span>
-        <span class="text-xs font-bold text-white truncate">Esri Satellite + Global DEM (Keyless)</span>
+        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0">CESIUM 3D</span>
+        <span class="text-xs font-bold text-white truncate">True Airborne Flight Path</span>
       </div>
       <div class="flex items-center gap-1 shrink-0">
-        <button id="btn-3d-exagg" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-amber-300">Relief 1.5×</button>
-        <button id="btn-3d-dip" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-rose-300">DIP</button>
-        <button id="btn-3d-overview" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-sky-300">Overview</button>
+        <input id="inp-cesium-token" type="password" placeholder="Cesium Ion Token (local)" class="w-36 sm:w-44 py-0.5 px-1.5 text-[10px] font-mono rounded bg-[#16212e] border border-[#243447] text-slate-200" />
+        <button id="btn-3d-apply-tok" class="px-2 py-1 rounded bg-sky-500 text-slate-950 text-[10px] font-bold">Load</button>
+        <button id="btn-3d-overview" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-sky-300">Fit Path</button>
         <button id="btn-3d-close" class="px-2 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold">✕</button>
       </div>
     </div>
     <div id="terrain3d-map" class="flex-1 w-full"></div>
-    <div class="px-3 py-1.5 bg-[#0d141c] border-t border-[#243447] text-[10px] text-slate-400 flex items-center justify-between">
-      <span>Drag to pan · Two-finger / right-drag to tilt &amp; rotate</span>
-      <span id="terrain3d-note" class="font-mono text-slate-300">Pitch 60°</span>
+    <div class="px-3 py-1.5 bg-[#0d141c] border-t border-[#243447] text-[10px] text-slate-400 flex items-center justify-between gap-2">
+      <span>Green: Run-In (Exit Alt) · Cyan: Freefall · Amber: Canopy · Vertical lines drop to ground</span>
+      <span id="terrain3d-note" class="font-mono text-slate-300 shrink-0">Ready</span>
     </div>
   </div>
 
@@ -2994,123 +2994,174 @@ document.getElementById("btn-grp-pull")?.addEventListener("click", async () => {
   }
 });
 
-// ==================== KEYLESS 3D TERRAIN (MAPLIBRE + AWS TERRARIUM) ====================
-let map3d = null;
-let exagg3d = 1.5;
+// ==================== TRUE 3D GLOBE & AIRBORNE PATH (CESIUMJS) ====================
+const CESIUM_TOK_KEY = "fusion_amp_cesium_ion_token_v1";
+let cesiumViewer = null;
 
 function close3DTerrain() {
   document.getElementById("terrain3d-modal").classList.add("hidden");
-  if (map3d) { try { map3d.remove(); } catch (e) {} map3d = null; }
+  if (cesiumViewer) {
+    try { cesiumViewer.destroy(); } catch (e) {}
+    cesiumViewer = null;
+  }
 }
 
-function open3DTerrain() {
-  if (typeof maplibregl === "undefined") {
-    showToast("3D engine not loaded — connect online once and retry");
+async function open3DTerrain() {
+  if (typeof Cesium === "undefined") {
+    showToast("CesiumJS not loaded — connect online once and retry");
     return;
   }
   const s = lastSolution || computeMissionAnalysis(state);
   document.getElementById("terrain3d-modal").classList.remove("hidden");
-  if (map3d) { try { map3d.remove(); } catch (e) {} map3d = null; }
+  const tokInput = document.getElementById("inp-cesium-token");
+  const savedTok = localStorage.getItem(CESIUM_TOK_KEY) || "";
+  if (tokInput && !tokInput.value && savedTok) tokInput.value = savedTok;
+  const tok = (tokInput?.value || savedTok || "").trim();
+  if (tok) {
+    localStorage.setItem(CESIUM_TOK_KEY, tok);
+    Cesium.Ion.defaultAccessToken = tok;
+  }
 
-  const style = {
-    version: 8,
-    sources: {
-      esriSat: {
-        type: "raster",
-        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-        tileSize: 256,
-        attribution: "Esri"
-      },
-      esriLabels: {
-        type: "raster",
-        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
-        tileSize: 256
-      },
-      terrainDem: {
-        type: "raster-dem",
-        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        encoding: "terrarium",
-        maxzoom: 15
-      }
-    },
-    layers: [
-      { id: "sat", type: "raster", source: "esriSat" },
-      { id: "labels", type: "raster", source: "esriLabels", paint: { "raster-opacity": 0.9 } }
-    ],
-    terrain: { source: "terrainDem", exaggeration: exagg3d },
-    sky: {}
+  if (cesiumViewer) {
+    try { cesiumViewer.destroy(); } catch (e) {}
+    cesiumViewer = null;
+  }
+
+  const note = document.getElementById("terrain3d-note");
+  note.textContent = tok ? "Loading World Terrain…" : "No Ion token (flat globe + Esri Sat)";
+
+  let terrainProvider;
+  if (tok) {
+    try {
+      terrainProvider = await Cesium.createWorldTerrainAsync();
+    } catch (e) {
+      terrainProvider = new Cesium.EllipsoidTerrainProvider();
+      note.textContent = "Invalid token — using ellipsoid";
+    }
+  } else {
+    terrainProvider = new Cesium.EllipsoidTerrainProvider();
+  }
+
+  cesiumViewer = new Cesium.Viewer("terrain3d-map", {
+    terrainProvider,
+    imageryProvider: false,
+    baseLayerPicker: false,
+    geocoder: false,
+    homeButton: false,
+    sceneModePicker: false,
+    navigationHelpButton: false,
+    animation: false,
+    timeline: false,
+    fullscreenButton: false,
+    infoBox: false,
+    selectionIndicator: false
+  });
+
+  // Always load Esri World Imagery + global boundaries/places labels
+  try {
+    const satProv = new Cesium.UrlTemplateImageryProvider({
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      credit: "Esri"
+    });
+    cesiumViewer.imageryLayers.addImageryProvider(satProv);
+  } catch (e) {
+    cesiumViewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+    }));
+  }
+  try {
+    cesiumViewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+    }));
+  } catch (e) {}
+
+  // True 3D elevations in meters MSL
+  const groundM = Number(state.dip_elev_m) || 0;
+  const openAltM = groundM + (Number(state.open_alt_ft_agl) || 4000) * 0.3048;
+  const exitAltM = groundM + (Number(state.exit_alt_ft_agl) || 10000) * 0.3048;
+
+  const interpLine = (arr, hStart, hEnd) => {
+    const out = [];
+    const n = Math.max(1, arr.length - 1);
+    arr.forEach((p, i) => {
+      const f = i / n;
+      const alt = hStart + (hEnd - hStart) * f;
+      out.push(Cesium.Cartesian3.fromDegrees(p[1], p[0], alt));
+    });
+    return out;
   };
 
-  map3d = new maplibregl.Map({
-    container: "terrain3d-map",
-    style,
-    center: [s.dip.lon, s.dip.lat],
-    zoom: 13.2,
-    pitch: 62,
-    bearing: ((Number(s.cdDir) || 0) + 180) % 360,
-    maxPitch: 85
+  // 1) Aircraft Run-In Path (flat at exit altitude in the air!)
+  cesiumViewer.entities.add({
+    polyline: {
+      positions: interpLine(s.flightPath, exitAltM, exitAltM),
+      width: 5,
+      material: Cesium.Color.LIME
+    }
+  });
+  // 2) Freefall Path (descending PRP -> OP)
+  cesiumViewer.entities.add({
+    polyline: {
+      positions: interpLine(s.ffPath, exitAltM, openAltM),
+      width: 5,
+      material: Cesium.Color.DEEPSKYBLUE
+    }
+  });
+  // 3) Canopy Glide Path (descending OP -> DIP)
+  cesiumViewer.entities.add({
+    polyline: {
+      positions: interpLine(s.cdPath, openAltM, groundM + 2),
+      width: 5,
+      material: Cesium.Color.ORANGE
+    }
   });
 
-  map3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
-
-  map3d.on("load", () => {
-    const toLonLat = (arr) => arr.map(p => [p[1], p[0]]);
-    map3d.addSource("mission-paths", {
-      type: "geojson",
-      data: {
-        type: "FeatureCollection",
-        features: [
-          { type: "Feature", properties: { color: "#22c55e" }, geometry: { type: "LineString", coordinates: toLonLat(s.flightPath) } },
-          { type: "Feature", properties: { color: "#38bdf8" }, geometry: { type: "LineString", coordinates: toLonLat(s.ffPath) } },
-          { type: "Feature", properties: { color: "#f59e0b" }, geometry: { type: "LineString", coordinates: toLonLat(s.cdPath) } }
-        ]
+  // Helper: floating 3D marker + vertical drop-line to ground
+  const addAirMarker = (pt, altM, label, colHex) => {
+    const col = Cesium.Color.fromCssColorString(colHex);
+    const airPos = Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat, altM);
+    const gndPos = Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat, groundM);
+    if (altM > groundM + 5) {
+      cesiumViewer.entities.add({
+        polyline: {
+          positions: [airPos, gndPos],
+          width: 2,
+          material: new Cesium.PolylineDashMaterialProperty({ color: col.withAlpha(0.75) })
+        }
+      });
+    }
+    cesiumViewer.entities.add({
+      position: airPos,
+      point: { pixelSize: 10, color: col, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+      label: {
+        text: label,
+        font: "bold 12px sans-serif",
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        pixelOffset: new Cesium.Cartesian2(0, -10)
       }
     });
-    map3d.addLayer({
-      id: "mission-paths-line",
-      type: "line",
-      source: "mission-paths",
-      paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.95 }
-    });
+  };
 
-    const addPin = (pt, label, bg) => {
-      const el = document.createElement("div");
-      el.style.cssText = `background:${bg};color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.6);white-space:nowrap;`;
-      el.textContent = label;
-      new maplibregl.Marker({ element: el }).setLngLat([pt.lon, pt.lat]).addTo(map3d);
-    };
-    addPin(s.dip, "DIP", "#e11d48");
-    addPin(s.op, "OP", "#d97706");
-    addPin(s.prp, "PRP", "#0284c7");
-    addPin(s.harp, "HARP", "#16a34a");
-  });
+  addAirMarker(s.dip, groundM + 2, `DIP (${Math.round(groundM)}m MSL)`, "#e11d48");
+  addAirMarker(s.op, openAltM, `OP (${Math.round(state.open_alt_ft_agl)} ft AGL)`, "#d97706");
+  addAirMarker(s.prp, exitAltM, `PRP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#0284c7");
+  addAirMarker(s.harp, exitAltM, `HARP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#16a34a");
 
-  map3d.on("pitchend", () => {
-    const el = document.getElementById("terrain3d-note");
-    if (el && map3d) el.textContent = `Pitch ${Math.round(map3d.getPitch())}° · Zoom ${map3d.getZoom().toFixed(1)}`;
-  });
+  if (tok) note.textContent = `World Terrain Active · Exit ${Math.round(state.exit_alt_ft_agl)} ft`;
+  cesiumViewer.zoomTo(cesiumViewer.entities, new Cesium.HeadingPitchRange(Cesium.Math.toRadians(s.cdDir || 0), Cesium.Math.toRadians(-24), 0));
 }
 
 document.getElementById("btn-open-3d")?.addEventListener("click", open3DTerrain);
 document.getElementById("btn-3d-close")?.addEventListener("click", close3DTerrain);
-document.getElementById("btn-3d-exagg")?.addEventListener("click", (e) => {
-  const levels = [1.0, 1.5, 2.5];
-  exagg3d = levels[(levels.indexOf(exagg3d) + 1) % levels.length];
-  e.target.textContent = `Relief ${exagg3d}×`;
-  if (map3d) map3d.setTerrain({ source: "terrainDem", exaggeration: exagg3d });
-});
-document.getElementById("btn-3d-dip")?.addEventListener("click", () => {
-  if (!map3d) return;
-  const s = lastSolution || computeMissionAnalysis(state);
-  map3d.flyTo({ center: [s.dip.lon, s.dip.lat], zoom: 14.2, pitch: 68 });
-});
+document.getElementById("btn-3d-apply-tok")?.addEventListener("click", open3DTerrain);
 document.getElementById("btn-3d-overview")?.addEventListener("click", () => {
-  if (!map3d) return;
+  if (!cesiumViewer) return;
   const s = lastSolution || computeMissionAnalysis(state);
-  const b = new maplibregl.LngLatBounds([s.dip.lon, s.dip.lat], [s.dip.lon, s.dip.lat]);
-  [s.op, s.prp, s.harp].forEach(p => b.extend([p.lon, p.lat]));
-  map3d.fitBounds(b, { padding: 60, pitch: 55 });
+  cesiumViewer.zoomTo(cesiumViewer.entities, new Cesium.HeadingPitchRange(Cesium.Math.toRadians(s.cdDir || 0), Cesium.Math.toRadians(-24), 0));
 });
 
 // ==================== INIT ====================
