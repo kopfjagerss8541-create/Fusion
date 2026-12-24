@@ -46,6 +46,7 @@
     .gps-pulse::after { content:"";position:absolute;inset:-4px;border-radius:9999px;border:2px solid #38bdf8;animation:gpsPulse 1.6s ease-out infinite; }
     .alt-diamond { width:14px;height:14px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.75); }
   </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 </head>
 <body class="flex flex-col h-[100dvh] w-full overflow-hidden">
 
@@ -465,10 +466,11 @@
               <span class="font-bold uppercase tracking-wider text-sky-400 text-[10px]">Option 1 · Instant Mission Push</span>
               <span class="text-[9px] text-slate-400">No server needed</span>
             </div>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button id="btn-share-link" class="py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[10.5px]">Copy Share Link</button>
-              <label class="py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-sky-200 font-semibold text-[10.5px] text-center cursor-pointer">
-                Import Mission JSON
+            <div class="grid grid-cols-3 gap-1.5">
+              <button id="btn-share-link" class="py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[10px]">Copy Link</button>
+              <button id="btn-share-qr" class="py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-[10px]">Show QR</button>
+              <label class="py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-sky-200 font-semibold text-[10px] text-center cursor-pointer">
+                Import JSON
                 <input id="inp-import-mission" type="file" accept=".json" class="hidden" />
               </label>
             </div>
@@ -502,6 +504,19 @@
 
       </div>
     </aside>
+  </div>
+
+  <!-- Mission QR Code Modal -->
+  <div id="qr-modal" class="hidden fixed inset-0 z-[2100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-xs rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl p-4 flex flex-col items-center gap-3 text-center">
+      <div class="w-full flex items-center justify-between">
+        <span class="text-xs font-bold text-indigo-300 uppercase tracking-wider">Mission QR Code</span>
+        <button id="btn-qr-close" class="px-2 py-0.5 rounded bg-[#16212e] border border-[#243447] text-slate-300 text-xs font-bold">✕</button>
+      </div>
+      <div id="qr-container" class="p-3 bg-white rounded-xl flex items-center justify-center min-h-[220px] min-w-[220px]"></div>
+      <p id="qr-note" class="text-[10.5px] text-slate-300 leading-snug">Have a teammate scan this with their iPhone Camera to load your exact mission.</p>
+      <button id="btn-qr-copy" class="w-full py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs">Copy Share Link Instead</button>
+    </div>
   </div>
 
   <!-- Jumpmaster Aerial Lookdown Modal -->
@@ -2729,6 +2744,41 @@ document.getElementById("btn-share-link")?.addEventListener("click", () => {
     showToast("Share Link error: " + e.message);
   }
 });
+
+document.getElementById("btn-share-qr")?.addEventListener("click", () => {
+  try {
+    const encoded = encodeMissionHash(state);
+    const base = window.location.href.split("#")[0];
+    const url = `${base}#mission=${encoded}`;
+    const modal = document.getElementById("qr-modal");
+    const box = document.getElementById("qr-container");
+    const note = document.getElementById("qr-note");
+    box.innerHTML = "";
+    modal.classList.remove("hidden");
+    if (typeof QRCode === "undefined") {
+      box.innerHTML = `<div style="color:#0f172a;font-size:11px;padding:12px;">QR library not cached offline yet. Use <strong>Copy Share Link</strong> or reopen once online.</div>`;
+      return;
+    }
+    if (url.length > 2600) {
+      note.textContent = `Mission data is large (${url.length} chars). If camera won't scan, use Copy Share Link or Export JSON.`;
+    } else {
+      note.textContent = "Scan with iPhone Camera to load your exact DIP, winds, pattern, turn altitudes & threat rings.";
+    }
+    new QRCode(box, {
+      text: url,
+      width: 210,
+      height: 210,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.L
+    });
+  } catch (err) {
+    showToast("QR generation error: " + err.message);
+  }
+});
+document.getElementById("btn-qr-close")?.addEventListener("click", () => document.getElementById("qr-modal").classList.add("hidden"));
+document.getElementById("qr-modal")?.addEventListener("click", (e) => { if (e.target.id === "qr-modal") e.target.classList.add("hidden"); });
+document.getElementById("btn-qr-copy")?.addEventListener("click", () => document.getElementById("btn-share-link").click());
 
 document.getElementById("inp-import-mission")?.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
