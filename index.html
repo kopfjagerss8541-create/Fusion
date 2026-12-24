@@ -460,6 +460,43 @@
             <button id="btn-copy-card" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Copy Mission Planning Card</button>
             <button id="btn-snapshot-txt" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Download Full Readiness Report (.txt)</button>
           </div>
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-sky-500/35 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between">
+              <span class="font-bold uppercase tracking-wider text-sky-400 text-[10px]">Option 1 · Instant Mission Push</span>
+              <span class="text-[9px] text-slate-400">No server needed</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-share-link" class="py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[10.5px]">Copy Share Link</button>
+              <label class="py-1.5 rounded-lg bg-[#16212e] border border-[#243447] text-sky-200 font-semibold text-[10.5px] text-center cursor-pointer">
+                Import Mission JSON
+                <input id="inp-import-mission" type="file" accept=".json" class="hidden" />
+              </label>
+            </div>
+            <p class="text-[9.5px] text-slate-400 leading-snug">
+              Send the Share Link over Signal/SMS/AirDrop—anyone who opens it loads your exact DIP, winds, landing pattern, turn altitudes &amp; threat rings.
+            </p>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-[#0d1520] border border-emerald-500/35 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between">
+              <span class="font-bold uppercase tracking-wider text-emerald-400 text-[10px]">Option 2 · Segregated Cloud Groups</span>
+              <span id="cloud-sync-status" class="text-[9px] font-mono text-slate-400">Idle</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+              <input id="inp-grp-code" type="text" placeholder="Group Code (e.g. CHALK-1)" class="py-1 px-1.5 font-mono uppercase text-[10.5px]" />
+              <input id="inp-grp-pin" type="password" placeholder="Group PIN" class="py-1 px-1.5 font-mono text-[10.5px]" />
+              <input id="inp-fb-proj" type="text" placeholder="Firebase Project ID" class="py-1 px-1.5 font-mono text-[10px]" />
+              <input id="inp-fb-key" type="password" placeholder="Firebase Web API Key" class="py-1 px-1.5 font-mono text-[10px]" />
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-grp-push" class="py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10.5px]">Push to Group</button>
+              <button id="btn-grp-pull" class="py-1.5 rounded-lg bg-[#16212e] border border-emerald-500/40 text-emerald-200 font-bold text-[10.5px]">Pull from Group</button>
+            </div>
+            <p class="text-[9px] text-slate-400 leading-snug">
+              Each Group Code is isolated (<code class="text-slate-300">fusion_groups/{code}</code>). Keys stay saved on your device only—never inside GitHub.
+            </p>
+          </div>
+
           <button id="btn-reset-mission" class="w-full py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs">Reset to Saved Mission Defaults</button>
         </section>
 
@@ -2617,8 +2654,170 @@ document.getElementById("btn-offline-clear")?.addEventListener("click", async ()
   refreshOfflineTileStats();
 });
 
+// ==================== MISSION SHARING & SEGREGATED CLOUD GROUPS ====================
+const CLOUD_CFG_KEY = "fusion_amp_cloud_cfg_v1";
+
+function encodeMissionHash(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeMissionHash(hashStr) {
+  const b64 = hashStr.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function applyImportedMission(obj, sourceLabel) {
+  if (!obj || typeof obj !== "object" || !Number.isFinite(Number(obj.dip_lat))) {
+    showToast("Invalid mission data");
+    return false;
+  }
+  state = { ...structuredClone(DEFAULT_MISSION), ...obj };
+  clearTerrainCacheIfMoved(state.dip_lat, state.dip_lon);
+  saveState();
+  syncInputs();
+  renderAll();
+  showToast(`Loaded mission from ${sourceLabel}`);
+  return true;
+}
+
+function loadCloudCfg() {
+  try {
+    const raw = localStorage.getItem(CLOUD_CFG_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) { return {}; }
+}
+
+function saveCloudCfg() {
+  const cfg = {
+    groupCode: (document.getElementById("inp-grp-code")?.value || "").trim().toUpperCase(),
+    groupPin: (document.getElementById("inp-grp-pin")?.value || "").trim(),
+    projectId: (document.getElementById("inp-fb-proj")?.value || "").trim(),
+    apiKey: (document.getElementById("inp-fb-key")?.value || "").trim()
+  };
+  try { localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  return cfg;
+}
+
+function syncCloudInputs() {
+  const cfg = loadCloudCfg();
+  if (document.getElementById("inp-grp-code")) document.getElementById("inp-grp-code").value = cfg.groupCode || "";
+  if (document.getElementById("inp-grp-pin")) document.getElementById("inp-grp-pin").value = cfg.groupPin || "";
+  if (document.getElementById("inp-fb-proj")) document.getElementById("inp-fb-proj").value = cfg.projectId || "";
+  if (document.getElementById("inp-fb-key")) document.getElementById("inp-fb-key").value = cfg.apiKey || "";
+}
+
+document.getElementById("btn-share-link")?.addEventListener("click", () => {
+  try {
+    const encoded = encodeMissionHash(state);
+    const base = window.location.href.split("#")[0];
+    const url = `${base}#mission=${encoded}`;
+    (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => {
+      showToast("Share Link copied!");
+    }).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = url; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      showToast("Share Link copied!");
+    });
+  } catch (e) {
+    showToast("Share Link error: " + e.message);
+  }
+});
+
+document.getElementById("inp-import-mission")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const obj = JSON.parse(await file.text());
+    applyImportedMission(obj, file.name);
+  } catch (err) {
+    showToast("Import failed: " + err.message);
+  } finally {
+    e.target.value = "";
+  }
+});
+
+document.getElementById("btn-grp-push")?.addEventListener("click", async () => {
+  const cfg = saveCloudCfg();
+  const st = document.getElementById("cloud-sync-status");
+  if (!cfg.groupCode || !cfg.projectId || !cfg.apiKey) {
+    showToast("Enter Group Code, Firebase Project ID & API Key");
+    return;
+  }
+  const safeGroup = cfg.groupCode.replace(/[^A-Z0-9_-]/g, "");
+  if (!safeGroup) { showToast("Invalid Group Code"); return; }
+  st.textContent = "Pushing…";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/fusion_groups/${encodeURIComponent(safeGroup)}?key=${encodeURIComponent(cfg.apiKey)}`;
+  const body = {
+    fields: {
+      mission_json: { stringValue: JSON.stringify(state) },
+      pin: { stringValue: cfg.groupPin || "" },
+      updated_at: { stringValue: new Date().toISOString() },
+      mission_name: { stringValue: String(state.mission_name || "Mission") }
+    }
+  };
+  try {
+    const res = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    st.textContent = `Pushed (${safeGroup})`;
+    showToast(`Pushed mission to group ${safeGroup}`);
+  } catch (err) {
+    st.textContent = "Push failed";
+    showToast("Cloud push failed: " + err.message);
+  }
+});
+
+document.getElementById("btn-grp-pull")?.addEventListener("click", async () => {
+  const cfg = saveCloudCfg();
+  const st = document.getElementById("cloud-sync-status");
+  if (!cfg.groupCode || !cfg.projectId || !cfg.apiKey) {
+    showToast("Enter Group Code, Firebase Project ID & API Key");
+    return;
+  }
+  const safeGroup = cfg.groupCode.replace(/[^A-Z0-9_-]/g, "");
+  st.textContent = "Pulling…";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/fusion_groups/${encodeURIComponent(safeGroup)}?key=${encodeURIComponent(cfg.apiKey)}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const doc = await res.json();
+    const fields = doc.fields || {};
+    const remotePin = fields.pin?.stringValue || "";
+    if (remotePin && remotePin !== (cfg.groupPin || "")) {
+      st.textContent = "Wrong PIN";
+      showToast("Incorrect Group PIN");
+      return;
+    }
+    const raw = fields.mission_json?.stringValue;
+    if (!raw) throw new Error("No mission stored for this group");
+    applyImportedMission(JSON.parse(raw), `Group ${safeGroup}`);
+    st.textContent = `Synced (${safeGroup})`;
+  } catch (err) {
+    st.textContent = "Pull failed";
+    showToast("Cloud pull failed: " + err.message);
+  }
+});
+
 // ==================== INIT ====================
 lucide.createIcons();
+syncCloudInputs();
+if (window.location.hash && window.location.hash.startsWith("#mission=")) {
+  try {
+    const sharedObj = decodeMissionHash(window.location.hash.slice(9));
+    applyImportedMission(sharedObj, "Share Link");
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  } catch (e) {}
+}
 syncInputs();
 renderAll();
 setTimeout(() => { map.invalidateSize(); document.getElementById("btn-recenter").click(); }, 250);
