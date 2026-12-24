@@ -1510,7 +1510,7 @@ function computeMissionAnalysis(s) {
       const scCnt = Math.max(1, Math.min(8, parseInt(state.stick_count) || 1));
       const semiMajorM = Math.max(60, Math.round(75 + (sW.speed_kt || 0) * 8 + (scCnt - 1) * 18));
       const semiMinorM = Math.max(40, Math.round(45 + (sW.speed_kt || 0) * 3.5 + (scCnt - 1) * 8));
-      return { lat: dipLat, lon: dipLon, semiMajorM, semiMinorM, bearingDeg: (Number(sW.dir_from_deg) || 0) % 360 };
+      return { lat: s.dip_lat, lon: s.dip_lon, semiMajorM, semiMinorM, bearingDeg: (Number(sW.dir_from_deg) || 0) % 360 };
     })(),
     weatherRisks: (() => {
       const alerts = [];
