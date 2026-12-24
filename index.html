@@ -47,6 +47,8 @@
     .alt-diamond { width:14px;height:14px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.75); }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
 </head>
 <body class="flex flex-col h-[100dvh] w-full overflow-hidden">
 
@@ -98,6 +100,10 @@
         <button id="btn-tap-dip" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-[#243447] text-[10px] font-semibold text-slate-200 shadow-lg flex items-center gap-1">
           <i data-lucide="map-pin" class="w-3 h-3 text-rose-400"></i>
           <span>Set DIP</span>
+        </button>
+        <button id="btn-open-3d" class="px-2 py-1 rounded-lg bg-[#0d141c]/90 backdrop-blur border border-sky-500/50 text-[10px] font-bold text-sky-300 shadow-lg flex items-center gap-1">
+          <i data-lucide="mountain" class="w-3 h-3 text-sky-400"></i>
+          <span>3D Terrain</span>
         </button>
       </div>
 
@@ -519,6 +525,27 @@
     </div>
   </div>
 
+  <!-- Keyless 3D Terrain Modal (MapLibre GL JS + AWS Terrarium DEM) -->
+  <div id="terrain3d-modal" class="hidden fixed inset-0 z-[2200] bg-black/90 flex flex-col">
+    <div class="flex items-center justify-between px-3 py-2 bg-[#0d141c] border-b border-[#243447] gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0">3D TERRAIN</span>
+        <span class="text-xs font-bold text-white truncate">Esri Satellite + Global DEM (Keyless)</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="btn-3d-exagg" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-amber-300">Relief 1.5×</button>
+        <button id="btn-3d-dip" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-rose-300">DIP</button>
+        <button id="btn-3d-overview" class="px-2 py-1 rounded bg-[#16212e] border border-[#243447] text-[10px] font-bold text-sky-300">Overview</button>
+        <button id="btn-3d-close" class="px-2 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold">✕</button>
+      </div>
+    </div>
+    <div id="terrain3d-map" class="flex-1 w-full"></div>
+    <div class="px-3 py-1.5 bg-[#0d141c] border-t border-[#243447] text-[10px] text-slate-400 flex items-center justify-between">
+      <span>Drag to pan · Two-finger / right-drag to tilt &amp; rotate</span>
+      <span id="terrain3d-note" class="font-mono text-slate-300">Pitch 60°</span>
+    </div>
+  </div>
+
   <!-- Jumpmaster Aerial Lookdown Modal -->
   <div id="aerial-modal" class="hidden fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
     <div class="w-full max-w-md rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
@@ -736,6 +763,62 @@ async function sampleSatellitePatch(lat, lon, zoom = 15, tileCache = new Map()) 
   }
 }
 
+const TERRAIN_CACHE_KEY = "fusion_amp_terrain_cache_v1";
+
+function saveTerrainCache() {
+  if (!lastAnalyzedDip) return;
+  try {
+    const payload = {
+      lastAnalyzedDip,
+      osmStatus,
+      elevSourceLabel,
+      osmHazards,
+      osmOpenZones,
+      osmSurfaces,
+      liveElevations,
+      liveSlopes,
+      liveSoils,
+      satChecks,
+      savedAt: new Date().toISOString()
+    };
+    localStorage.setItem(TERRAIN_CACHE_KEY, JSON.stringify(payload));
+  } catch (e) {
+    // Fallback if road geometry paths push past storage quota
+    try {
+      const slimHaz = (osmHazards || []).map(({ path, ...rest }) => rest);
+      localStorage.setItem(TERRAIN_CACHE_KEY, JSON.stringify({
+        lastAnalyzedDip, osmStatus, elevSourceLabel,
+        osmHazards: slimHaz, osmOpenZones, osmSurfaces,
+        liveElevations, liveSlopes, liveSoils, satChecks,
+        savedAt: new Date().toISOString()
+      }));
+    } catch (e2) {}
+  }
+}
+
+function loadTerrainCache() {
+  try {
+    const raw = localStorage.getItem(TERRAIN_CACHE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || !d.lastAnalyzedDip) return false;
+    if (haversineM(d.lastAnalyzedDip.lat, d.lastAnalyzedDip.lon, state.dip_lat, state.dip_lon) > 50) return false;
+    lastAnalyzedDip = d.lastAnalyzedDip;
+    osmHazards = Array.isArray(d.osmHazards) ? d.osmHazards : [];
+    osmOpenZones = Array.isArray(d.osmOpenZones) ? d.osmOpenZones : [];
+    osmSurfaces = Array.isArray(d.osmSurfaces) ? d.osmSurfaces : [];
+    liveElevations = d.liveElevations || {};
+    liveSlopes = d.liveSlopes || {};
+    liveSoils = d.liveSoils || {};
+    satChecks = d.satChecks || {};
+    elevSourceLabel = d.elevSourceLabel || "Saved Offline";
+    osmStatus = (d.osmStatus || "Loaded saved terrain scan") + " (offline cache)";
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function clearTerrainCacheIfMoved(lat, lon) {
   if (!lastAnalyzedDip) return;
   if (haversineM(lastAnalyzedDip.lat, lastAnalyzedDip.lon, lat, lon) > 50) {
@@ -749,6 +832,7 @@ function clearTerrainCacheIfMoved(lat, lon) {
     elevSourceLabel = "Unscanned";
     osmStatus = "DIP moved — tap Scan Hazards to analyze this location";
     lastAnalyzedDip = null;
+    try { localStorage.removeItem(TERRAIN_CACHE_KEY); } catch (e) {}
   }
 }
       // label -> { tex, sand, silt, clay, source }
@@ -1072,6 +1156,7 @@ async function analyzeTerrainAndHazards() {
   } catch (e) {}
 
   osmLoading = false;
+  saveTerrainCache();
   saveState();
   renderAll();
 }
@@ -2909,6 +2994,125 @@ document.getElementById("btn-grp-pull")?.addEventListener("click", async () => {
   }
 });
 
+// ==================== KEYLESS 3D TERRAIN (MAPLIBRE + AWS TERRARIUM) ====================
+let map3d = null;
+let exagg3d = 1.5;
+
+function close3DTerrain() {
+  document.getElementById("terrain3d-modal").classList.add("hidden");
+  if (map3d) { try { map3d.remove(); } catch (e) {} map3d = null; }
+}
+
+function open3DTerrain() {
+  if (typeof maplibregl === "undefined") {
+    showToast("3D engine not loaded — connect online once and retry");
+    return;
+  }
+  const s = lastSolution || computeMissionAnalysis(state);
+  document.getElementById("terrain3d-modal").classList.remove("hidden");
+  if (map3d) { try { map3d.remove(); } catch (e) {} map3d = null; }
+
+  const style = {
+    version: 8,
+    sources: {
+      esriSat: {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        attribution: "Esri"
+      },
+      esriLabels: {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256
+      },
+      terrainDem: {
+        type: "raster-dem",
+        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        encoding: "terrarium",
+        maxzoom: 15
+      }
+    },
+    layers: [
+      { id: "sat", type: "raster", source: "esriSat" },
+      { id: "labels", type: "raster", source: "esriLabels", paint: { "raster-opacity": 0.9 } }
+    ],
+    terrain: { source: "terrainDem", exaggeration: exagg3d },
+    sky: {}
+  };
+
+  map3d = new maplibregl.Map({
+    container: "terrain3d-map",
+    style,
+    center: [s.dip.lon, s.dip.lat],
+    zoom: 13.2,
+    pitch: 62,
+    bearing: ((Number(s.cdDir) || 0) + 180) % 360,
+    maxPitch: 85
+  });
+
+  map3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
+
+  map3d.on("load", () => {
+    const toLonLat = (arr) => arr.map(p => [p[1], p[0]]);
+    map3d.addSource("mission-paths", {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", properties: { color: "#22c55e" }, geometry: { type: "LineString", coordinates: toLonLat(s.flightPath) } },
+          { type: "Feature", properties: { color: "#38bdf8" }, geometry: { type: "LineString", coordinates: toLonLat(s.ffPath) } },
+          { type: "Feature", properties: { color: "#f59e0b" }, geometry: { type: "LineString", coordinates: toLonLat(s.cdPath) } }
+        ]
+      }
+    });
+    map3d.addLayer({
+      id: "mission-paths-line",
+      type: "line",
+      source: "mission-paths",
+      paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.95 }
+    });
+
+    const addPin = (pt, label, bg) => {
+      const el = document.createElement("div");
+      el.style.cssText = `background:${bg};color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.6);white-space:nowrap;`;
+      el.textContent = label;
+      new maplibregl.Marker({ element: el }).setLngLat([pt.lon, pt.lat]).addTo(map3d);
+    };
+    addPin(s.dip, "DIP", "#e11d48");
+    addPin(s.op, "OP", "#d97706");
+    addPin(s.prp, "PRP", "#0284c7");
+    addPin(s.harp, "HARP", "#16a34a");
+  });
+
+  map3d.on("pitchend", () => {
+    const el = document.getElementById("terrain3d-note");
+    if (el && map3d) el.textContent = `Pitch ${Math.round(map3d.getPitch())}° · Zoom ${map3d.getZoom().toFixed(1)}`;
+  });
+}
+
+document.getElementById("btn-open-3d")?.addEventListener("click", open3DTerrain);
+document.getElementById("btn-3d-close")?.addEventListener("click", close3DTerrain);
+document.getElementById("btn-3d-exagg")?.addEventListener("click", (e) => {
+  const levels = [1.0, 1.5, 2.5];
+  exagg3d = levels[(levels.indexOf(exagg3d) + 1) % levels.length];
+  e.target.textContent = `Relief ${exagg3d}×`;
+  if (map3d) map3d.setTerrain({ source: "terrainDem", exaggeration: exagg3d });
+});
+document.getElementById("btn-3d-dip")?.addEventListener("click", () => {
+  if (!map3d) return;
+  const s = lastSolution || computeMissionAnalysis(state);
+  map3d.flyTo({ center: [s.dip.lon, s.dip.lat], zoom: 14.2, pitch: 68 });
+});
+document.getElementById("btn-3d-overview")?.addEventListener("click", () => {
+  if (!map3d) return;
+  const s = lastSolution || computeMissionAnalysis(state);
+  const b = new maplibregl.LngLatBounds([s.dip.lon, s.dip.lat], [s.dip.lon, s.dip.lat]);
+  [s.op, s.prp, s.harp].forEach(p => b.extend([p.lon, p.lat]));
+  map3d.fitBounds(b, { padding: 60, pitch: 55 });
+});
+
 // ==================== INIT ====================
 lucide.createIcons();
 syncCloudInputs();
@@ -2919,6 +3123,7 @@ if (window.location.hash && window.location.hash.startsWith("#mission=")) {
     history.replaceState(null, "", window.location.pathname + window.location.search);
   } catch (e) {}
 }
+loadTerrainCache();
 syncInputs();
 renderAll();
 setTimeout(() => { map.invalidateSize(); document.getElementById("btn-recenter").click(); }, 250);
