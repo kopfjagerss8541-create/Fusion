@@ -336,6 +336,7 @@
             <button data-sub="hazards" class="subtab-btn px-2 py-1 rounded-md text-[10px] font-semibold border border-[#243447] bg-[#0d1520] text-slate-300 shrink-0">Hazards</button>
           </div>
 
+          <div id="wx-risk-banner" class="hidden"></div>
           <div id="sub-card" class="sub-pane space-y-2"></div>
           <div id="sub-math" class="sub-pane hidden space-y-2"></div>
           <div id="sub-risk" class="sub-pane hidden space-y-2"></div>
@@ -463,6 +464,7 @@
         <section id="tab-export" class="tab-pane hidden space-y-2.5">
           <div class="grid grid-cols-2 gap-2">
             <button id="btn-export-kml" class="py-2 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs">Download KML</button>
+            <button id="btn-export-kmz" class="py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs">Download KMZ</button>
             <button id="btn-export-json" class="py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Export JSON</button>
             <button id="btn-copy-card" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Copy Mission Planning Card</button>
             <button id="btn-snapshot-txt" class="col-span-2 py-2 rounded-lg bg-[#16212e] border border-[#243447] text-slate-200 font-semibold text-xs">Download Full Readiness Report (.txt)</button>
@@ -1502,6 +1504,36 @@ function computeMissionAnalysis(s) {
     ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
     cdPath: cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]],
     sticks, routeWps, routeTotalM, alternates,
+    landingEllipse: (() => {
+      const sSorted = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+      const sW = sSorted[0] || { dir_from_deg: 270, speed_kt: 6 };
+      const scCnt = Math.max(1, Math.min(8, parseInt(state.stick_count) || 1));
+      const semiMajorM = Math.max(60, Math.round(75 + (sW.speed_kt || 0) * 8 + (scCnt - 1) * 18));
+      const semiMinorM = Math.max(40, Math.round(45 + (sW.speed_kt || 0) * 3.5 + (scCnt - 1) * 8));
+      return { lat: dipLat, lon: dipLon, semiMajorM, semiMinorM, bearingDeg: (Number(sW.dir_from_deg) || 0) % 360 };
+    })(),
+    weatherRisks: (() => {
+      const alerts = [];
+      const sorted = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
+      if (sorted.length) {
+        const sfc = sorted[0].speed_kt || 0;
+        if (sfc >= 18) alerts.push({ level: "HIGH", msg: `Surface wind ${Math.round(sfc)} kt exceeds safe canopy limit` });
+        else if (sfc >= 12) alerts.push({ level: "WARN", msg: `Elevated surface wind (${Math.round(sfc)} kt)` });
+        const maxAloft = Math.max(...sorted.map(w => w.speed_kt || 0));
+        if (maxAloft >= 45) alerts.push({ level: "HIGH", msg: `Severe winds aloft (${Math.round(maxAloft)} kt)` });
+        else if (maxAloft >= 30) alerts.push({ level: "WARN", msg: `Strong winds aloft (${Math.round(maxAloft)} kt)` });
+        for (let i = 1; i < sorted.length; i++) {
+          const dAltK = Math.max(0.5, (sorted[i].alt_ft_agl - sorted[i-1].alt_ft_agl) / 1000);
+          const dSpd = Math.abs((sorted[i].speed_kt || 0) - (sorted[i-1].speed_kt || 0));
+          const shear = dSpd / dAltK;
+          if (shear >= 8) {
+            alerts.push({ level: "WARN", msg: `Wind shear ${shear.toFixed(1)} kt/1kft (${Math.round(sorted[i-1].alt_ft_agl/1000)}k→${Math.round(sorted[i].alt_ft_agl/1000)}k)` });
+            break;
+          }
+        }
+      }
+      return alerts;
+    })(),
     warnings, maxShear, maxSpd, sfcWindKt, landLimitKt, dipPower1km, dipWater1km, reqDzText, isTraining, noGoCutoff, wxRisk, terrainRisk, compositeRisk, goStatus
   };
 }
@@ -1575,6 +1607,21 @@ function renderAll() {
   }
   if (show("zeroWind")) {
     L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.zeroWindM), color: "#38bdf8", weight: 1, opacity: 0.4, fillOpacity: 0.02, interactive: false }).addTo(overlayGroup);
+    if (s.glideBestM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+    if (s.glideMinM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", opacity: 0.5, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+    if (s.landingEllipse) {
+      const e = s.landingEllipse, pts = [];
+      const bRad = rad(e.bearingDeg);
+      for (let a = 0; a <= 360; a += 12) {
+        const t = rad(a);
+        const dx = Math.cos(t) * e.semiMajorM;
+        const dy = Math.sin(t) * e.semiMinorM;
+        const east = dx * Math.sin(bRad) + dy * Math.cos(bRad);
+        const north = dx * Math.cos(bRad) - dy * Math.sin(bRad);
+        pts.push([e.lat + north / 111320, e.lon + east / (111320 * Math.cos(rad(e.lat)))]);
+      }
+      L.polygon(pts, { color: "#f43f5e", weight: 1.8, dashArray: "4 3", fillColor: "#f43f5e", fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
+    }
   }
   if (show("windCone") && s.cdDriftM > 0) {
     const left = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - 18 + 360) % 360, s.cdDriftM * 1.15);
@@ -1805,6 +1852,17 @@ function renderAll() {
   }
   if (show("route") && s.routeWps.length) {
     L.polyline(s.routeWps.map(w => [w.lat, w.lon]), { color: "#c084fc", weight: 2.5, dashArray: "5 5" }).addTo(overlayGroup);
+    if (s.routeWps.length >= 2) {
+      const corrW = 400; // 400m half-width corridor
+      const leftPts = [], rightPts = [];
+      for (let i = 0; i < s.routeWps.length; i++) {
+        const a = s.routeWps[Math.max(0, i - 1)], b = s.routeWps[Math.min(s.routeWps.length - 1, i + 1)];
+        const brg = Math.atan2((b.lon - a.lon) * Math.cos(rad(a.lat)), b.lat - a.lat) * 180 / Math.PI;
+        leftPts.push(offsetLatLon(s.routeWps[i].lat, s.routeWps[i].lon, (brg - 90 + 360) % 360, corrW));
+        rightPts.unshift(offsetLatLon(s.routeWps[i].lat, s.routeWps[i].lon, (brg + 90) % 360, corrW));
+      }
+      L.polygon([...leftPts, ...rightPts], { color: "#a855f7", weight: 1, fillColor: "#a855f7", fillOpacity: 0.12, interactive: false }).addTo(overlayGroup);
+    }
     s.routeWps.forEach(w => L.marker([w.lat, w.lon], { icon: makeLabel(w.label, "#7e22ce") }).addTo(overlayGroup));
   }
 
@@ -2403,6 +2461,27 @@ document.getElementById("inp-canopy-preset").addEventListener("change", e => {
   if (p) { state.canopy_forward_speed_kt = p.fs; state.canopy_drift_k = p.k; state.canopy_safety_factor_kft = p.sf; state.glide_ratio_best = p.best; state.glide_ratio_min = p.min; }
   saveState(); syncInputs(); renderAll();
 });
+document.getElementById("inp-dip-mgrs")?.addEventListener("input", (e) => {
+  const val = e.target.value.trim().toUpperCase().replace(/\s+/g, "");
+  if (val.length >= 10) {
+    const ll = MGRS.toLatLon(val);
+    if (ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1])) {
+      document.getElementById("inp-dip-lat").value = ll[0].toFixed(6);
+      document.getElementById("inp-dip-lon").value = ll[1].toFixed(6);
+      state.dip_lat = ll[0]; state.dip_lon = ll[1];
+      renderAll();
+    }
+  }
+});
+["inp-dip-lat", "inp-dip-lon"].forEach(id => {
+  document.getElementById(id)?.addEventListener("input", () => {
+    const la = parseFloat(document.getElementById("inp-dip-lat").value);
+    const lo = parseFloat(document.getElementById("inp-dip-lon").value);
+    if (Number.isFinite(la) && Number.isFinite(lo) && la >= -90 && la <= 90 && lo >= -180 && lo <= 180) {
+      document.getElementById("inp-dip-mgrs").value = MGRS.toMGRS(la, lo, 5);
+    }
+  });
+});
 document.getElementById("btn-apply-mgrs").addEventListener("click", () => {
   const res = MGRS.toLatLon(document.getElementById("inp-dip-mgrs").value);
   if (!res) { showToast("Invalid MGRS"); return; }
@@ -2466,6 +2545,44 @@ document.getElementById("btn-wind-paste-apply").addEventListener("click", () => 
   }
   if (!parsed.length) { showToast("No valid rows or JSON layers"); return; }
   state.wind_layers = parsed; document.getElementById("wind-import-box").classList.add("hidden"); saveState(); renderAll(); showToast(`Loaded ${parsed.length} layers`);
+});
+function buildZipStore(files) {
+  const crcTable = new Uint32Array(256).map((_, n) => {
+    let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); return c >>> 0;
+  });
+  const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const enc = new TextEncoder(), local = [], central = [];
+  let offset = 0;
+  for (const [name, data] of files) {
+    const nb = enc.encode(name), u8 = typeof data === "string" ? enc.encode(data) : data, crc = crc32(u8);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(8, 0, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, u8.length, true); lh.setUint32(22, u8.length, true); lh.setUint16(26, nb.length, true);
+    local.push(new Uint8Array(lh.buffer), nb, u8);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, u8.length, true); ch.setUint32(24, u8.length, true); ch.setUint16(28, nb.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nb);
+    offset += 30 + nb.length + u8.length;
+  }
+  const cSize = central.reduce((s, a) => s + a.length, 0);
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true); eocd.setUint16(8, files.length, true); eocd.setUint16(10, files.length, true);
+  eocd.setUint32(12, cSize, true); eocd.setUint32(16, offset, true);
+  return new Blob([...local, ...central, new Uint8Array(eocd.buffer)], { type: "application/vnd.google-earth.kmz" });
+}
+document.getElementById("btn-export-kmz")?.addEventListener("click", () => {
+  const s = lastSolution || computeMissionAnalysis(state);
+  const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Fusion AMP - ${state.mission_name}</name>` +
+    `<Placemark><name>DIP</name><Point><coordinates>${s.dip.lon},${s.dip.lat},0</coordinates></Point></Placemark>` +
+    `<Placemark><name>OP</name><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${s.op.lon},${s.op.lat},${Math.round(state.open_alt_ft_agl*0.3048)}</coordinates></Point></Placemark>` +
+    `<Placemark><name>PRP</name><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${s.prp.lon},${s.prp.lat},${Math.round(state.exit_alt_ft_agl*0.3048)}</coordinates></Point></Placemark>` +
+    `<Placemark><name>HARP</name><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${s.harp.lon},${s.harp.lat},${Math.round(state.exit_alt_ft_agl*0.3048)}</coordinates></Point></Placemark>` +
+    `<Placemark><name>Freefall Path</name><LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${s.prp.lon},${s.prp.lat},${Math.round(state.exit_alt_ft_agl*0.3048)} ${s.op.lon},${s.op.lat},${Math.round(state.open_alt_ft_agl*0.3048)}</coordinates></LineString></Placemark>` +
+    `<Placemark><name>Canopy Glide Path</name><LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${s.op.lon},${s.op.lat},${Math.round(state.open_alt_ft_agl*0.3048)} ${s.dip.lon},${s.dip.lat},0</coordinates></LineString></Placemark>` +
+    `</Document></kml>`;
+  const blob = buildZipStore([["doc.kml", kml]]);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${(state.mission_name || "mission").replace(/[^a-z0-9_-]/gi,"_")}.kmz`; a.click();
 });
 document.getElementById("btn-export-kml").addEventListener("click", () => {
   const s = lastSolution;
@@ -3206,6 +3323,46 @@ async function open3DTerrain() {
         }
       });
     }
+    // Volumetric 3D Canopy Glide Cone (OP -> DIP descending funnel)
+    if (s.cdDriftM > 0 && openAltM > groundM + 10) {
+      const coneSteps = 12, coneR = Math.max(250, s.cdDriftM * 0.45);
+      for (let i = 0; i < coneSteps; i++) {
+        const a = (i / coneSteps) * 360;
+        const [rLat, rLon] = offsetLatLon(s.dip.lat, s.dip.lon, a, coneR);
+        cesiumViewer.entities.add({
+          polyline: {
+            positions: [Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, openAltM), Cesium.Cartesian3.fromDegrees(rLon, rLat, groundM + 3)],
+            width: 1.5,
+            material: Cesium.Color.ORANGE.withAlpha(0.28)
+          }
+        });
+      }
+    }
+    // 3D Landing Ellipse
+    if (s.landingEllipse) {
+      const e = s.landingEllipse, ePts = [], bRad = rad(e.bearingDeg);
+      for (let a = 0; a <= 360; a += 12) {
+        const t = rad(a), dx = Math.cos(t) * e.semiMajorM, dy = Math.sin(t) * e.semiMinorM;
+        const east = dx * Math.sin(bRad) + dy * Math.cos(bRad), north = dx * Math.cos(bRad) - dy * Math.sin(bRad);
+        ePts.push(Cesium.Cartesian3.fromDegrees(e.lon + east / (111320 * Math.cos(rad(e.lat))), e.lat + north / 111320, groundM + 4));
+      }
+      cesiumViewer.entities.add({
+        polygon: { hierarchy: ePts, material: Cesium.Color.fromCssColorString("#f43f5e").withAlpha(0.22), outline: true, outlineColor: Cesium.Color.fromCssColorString("#f43f5e") }
+      });
+    }
+    // Best & Min Glide Circles
+    if (s.glideBestM > 0) {
+      cesiumViewer.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
+        ellipse: { semiMajorAxis: Math.min(25000, s.glideBestM), semiMinorAxis: Math.min(25000, s.glideBestM), height: groundM + 2, material: Cesium.Color.LIME.withAlpha(0.03), outline: true, outlineColor: Cesium.Color.LIME.withAlpha(0.55) }
+      });
+    }
+    if (s.glideMinM > 0) {
+      cesiumViewer.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
+        ellipse: { semiMajorAxis: Math.min(20000, s.glideMinM), semiMinorAxis: Math.min(20000, s.glideMinM), height: groundM + 2, material: Cesium.Color.ORANGE.withAlpha(0.03), outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(0.55) }
+      });
+    }
     if (s.zeroWindM > 0) {
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
@@ -3316,7 +3473,8 @@ async function open3DTerrain() {
   (s.sticks || []).forEach(st => {
     cesiumViewer.entities.add({
       position: Cesium.Cartesian3.fromDegrees(st.lon, st.lat, exitAltM),
-      point: { pixelSize: 6, color: Cesium.Color.MEDIUMPURPLE, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 }
+      point: { pixelSize: 6, color: Cesium.Color.MEDIUMPURPLE, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
+      polyline: { positions: [Cesium.Cartesian3.fromDegrees(st.lon, st.lat, exitAltM), Cesium.Cartesian3.fromDegrees(st.lon, st.lat, groundM + 3)], width: 1, material: new Cesium.PolylineDashMaterialProperty({ color: Cesium.Color.MEDIUMPURPLE.withAlpha(0.45) }) }
     });
   });
 
