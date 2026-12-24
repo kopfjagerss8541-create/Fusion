@@ -3116,8 +3116,27 @@ async function open3DTerrain() {
     }
   });
 
+  // Crisp pill label helper (uses FILL + solid dark background, 2x font scaled down to avoid Cesium SDF outline artifacts)
+  const make3DLabel = (text, opts = {}) => ({
+    text,
+    font: opts.mono
+      ? "700 22px ui-monospace, SFMono-Regular, Menlo, monospace"
+      : "700 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    scale: opts.scale ?? 0.48,
+    fillColor: opts.fillColor ?? Cesium.Color.WHITE,
+    style: Cesium.LabelStyle.FILL,
+    showBackground: true,
+    backgroundColor: opts.bgColor ?? new Cesium.Color(0.05, 0.08, 0.14, 0.90),
+    backgroundPadding: new Cesium.Cartesian2(opts.padX ?? 8, opts.padY ?? 4),
+    horizontalOrigin: opts.hOrigin ?? Cesium.HorizontalOrigin.CENTER,
+    verticalOrigin: opts.vOrigin ?? Cesium.VerticalOrigin.BOTTOM,
+    pixelOffset: new Cesium.Cartesian2(opts.ox ?? 0, opts.oy ?? -12),
+    disableDepthTestDistance: opts.alwaysOnTop !== false ? Number.POSITIVE_INFINITY : 0,
+    distanceDisplayCondition: opts.maxDist ? new Cesium.DistanceDisplayCondition(0, opts.maxDist) : undefined
+  });
+
   // Helper: floating 3D marker + vertical drop-line to ground
-  const addAirMarker = (pt, altM, label, colHex) => {
+  const addAirMarker = (pt, altM, label, colHex, labelOpts = {}) => {
     const col = Cesium.Color.fromCssColorString(colHex);
     const airPos = Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat, altM);
     const gndPos = Cesium.Cartesian3.fromDegrees(pt.lon, pt.lat, groundM);
@@ -3132,24 +3151,21 @@ async function open3DTerrain() {
     }
     cesiumViewer.entities.add({
       position: airPos,
-      point: { pixelSize: 10, color: col, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
-      label: {
-        text: label,
-        font: "bold 12px sans-serif",
-        fillColor: Cesium.Color.WHITE,
-        outlineColor: Cesium.Color.BLACK,
-        outlineWidth: 3,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-        pixelOffset: new Cesium.Cartesian2(0, -10)
-      }
+      point: {
+        pixelSize: 10,
+        color: col,
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 2,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      },
+      label: make3DLabel(label, { scale: 0.56, bgColor: new Cesium.Color(0.04, 0.07, 0.13, 0.94), ...labelOpts })
     });
   };
 
-  addAirMarker(s.dip, groundM + 2, `DIP (${Math.round(groundM)}m MSL)`, "#e11d48");
-  addAirMarker(s.op, openAltM, `OP (${Math.round(state.open_alt_ft_agl)} ft AGL)`, "#d97706");
-  addAirMarker(s.prp, exitAltM, `PRP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#0284c7");
-  addAirMarker(s.harp, exitAltM, `HARP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#16a34a");
+  addAirMarker(s.dip, groundM + 2, `DIP (${Math.round(groundM)}m MSL)`, "#e11d48", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 12 });
+  addAirMarker(s.op, openAltM, `OP (${Math.round(state.open_alt_ft_agl)} ft AGL)`, "#d97706", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 10 });
+  addAirMarker(s.prp, exitAltM, `PRP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#0284c7", { hOrigin: Cesium.HorizontalOrigin.CENTER, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: 0, oy: -28 });
+  addAirMarker(s.harp, exitAltM, `HARP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#16a34a", { hOrigin: Cesium.HorizontalOrigin.RIGHT, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: -14, oy: -10 });
 
   // 4) HARP Timing Rings (at exitAltM)
   try {
@@ -3168,11 +3184,7 @@ async function open3DTerrain() {
       const [laLbl, loLbl] = offsetLatLon(s.harp.lat, s.harp.lon, ((Number(state.aircraft_heading_mag_deg) || 0) + 180) % 360, rM);
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(loLbl, laLbl, exitAltM),
-        label: {
-          text: `-${sec}s`, font: "bold 10px monospace",
-          fillColor: Cesium.Color.GREENYELLOW, outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE
-        }
+        label: make3DLabel(`-${sec}s`, { mono: true, scale: 0.46, fillColor: Cesium.Color.GREENYELLOW, ox: 0, oy: -6 })
       });
     });
   } catch (e) {}
@@ -3229,12 +3241,7 @@ async function open3DTerrain() {
       const altLbl = w.alt_ft_agl >= 1000 ? `${(w.alt_ft_agl/1000).toFixed(w.alt_ft_agl%1000===0?0:1)}k` : `${Math.round(w.alt_ft_agl)}`;
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(oLon, oLat, wAltM),
-        label: {
-          text: `${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt`,
-          font: "bold 9px monospace", fillColor: Cesium.Color.CYAN,
-          outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE
-        }
+        label: make3DLabel(`${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt`, { mono: true, scale: 0.44, fillColor: Cesium.Color.CYAN, ox: 0, oy: -8 })
       });
     });
   } catch (e) {}
@@ -3287,7 +3294,7 @@ async function open3DTerrain() {
           cesiumViewer.entities.add({
             position: Cesium.Cartesian3.fromDegrees(p[1], p[0], am),
             point: { pixelSize: 7, color: lpCol, outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5 },
-            label: { text: lbl, font: "bold 9px monospace", fillColor: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -8) }
+            label: make3DLabel(lbl, { mono: true, scale: 0.44, fillColor: Cesium.Color.fromCssColorString("#f5d0fe"), ox: 0, oy: -10 })
           });
         });
       }
@@ -3301,7 +3308,7 @@ async function open3DTerrain() {
     cesiumViewer.entities.add({
       position: Cesium.Cartesian3.fromDegrees(a.lon, a.lat, (a.elev || groundM) + 4),
       point: { pixelSize: 9, color: col, outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5 },
-      label: { text: `${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}`, font: "bold 9px sans-serif", fillColor: col, outlineColor: Cesium.Color.BLACK, outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -8) }
+      label: make3DLabel(`${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}`, { scale: 0.45, fillColor: col, ox: 0, oy: -10 })
     });
   });
 
@@ -3322,7 +3329,7 @@ async function open3DTerrain() {
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(h.lon, h.lat, groundM + 6),
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString(colHex), outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
-        label: { text: `${sym} ${h.label}`, font: "bold 9px sans-serif", fillColor: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -8) }
+        label: make3DLabel(`${sym} ${h.label}`, { scale: 0.42, fillColor: Cesium.Color.WHITE, ox: 0, oy: -9, maxDist: h.kind === "military" || h.kind === "power" ? 28000 : 14000 })
       });
     });
   } catch (e) {}
@@ -3342,13 +3349,7 @@ async function open3DTerrain() {
         outline: true,
         outlineColor: col.withAlpha(0.8)
       },
-      label: {
-        text: `🎯 ${th.type}: ${th.name}`,
-        font: "bold 10px sans-serif", fillColor: Cesium.Color.WHITE,
-        outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        verticalOrigin: Cesium.VerticalOrigin.BOTTOM
-      }
+      label: make3DLabel(`🎯 ${th.type}: ${th.name}`, { scale: 0.48, fillColor: Cesium.Color.WHITE, bgColor: new Cesium.Color(0.35, 0.04, 0.04, 0.92), ox: 0, oy: -10 })
     });
   });
 

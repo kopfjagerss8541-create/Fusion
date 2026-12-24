@@ -1,4 +1,4 @@
-const CACHE_NAME = "fusion-amp-pwa-v32";
+const CACHE_NAME = "fusion-amp-pwa-v33";
 const TILE_CACHE_NAME = "fusion-amp-tiles-v1";
 const CORE_ASSETS = [
   "./",
