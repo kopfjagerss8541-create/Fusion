@@ -508,12 +508,12 @@
 
   <!-- Mission QR Code Modal -->
   <div id="qr-modal" class="hidden fixed inset-0 z-[2100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-xs rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl p-4 flex flex-col items-center gap-3 text-center">
+    <div class="w-full max-w-sm rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl p-4 flex flex-col items-center gap-3 text-center">
       <div class="w-full flex items-center justify-between">
         <span class="text-xs font-bold text-indigo-300 uppercase tracking-wider">Mission QR Code</span>
         <button id="btn-qr-close" class="px-2 py-0.5 rounded bg-[#16212e] border border-[#243447] text-slate-300 text-xs font-bold">✕</button>
       </div>
-      <div id="qr-container" class="p-3 bg-white rounded-xl flex items-center justify-center min-h-[220px] min-w-[220px]"></div>
+      <div id="qr-container" class="p-4 bg-white rounded-xl flex items-center justify-center min-h-[290px] min-w-[290px]"></div>
       <p id="qr-note" class="text-[10.5px] text-slate-300 leading-snug">Have a teammate scan this with their iPhone Camera to load your exact mission.</p>
       <button id="btn-qr-copy" class="w-full py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs">Copy Share Link Instead</button>
     </div>
@@ -2672,8 +2672,58 @@ document.getElementById("btn-offline-clear")?.addEventListener("click", async ()
 // ==================== MISSION SHARING & SEGREGATED CLOUD GROUPS ====================
 const CLOUD_CFG_KEY = "fusion_amp_cloud_cfg_v1";
 
+function compactMissionForShare(s) {
+  return {
+    v: 2,
+    n: s.mission_name || "Mission",
+    j: s.jump_type || "HALO",
+    m: s.mission_mode || "TRAINING",
+    la: Number((Number(s.dip_lat) || 0).toFixed(5)),
+    lo: Number((Number(s.dip_lon) || 0).toFixed(5)),
+    ex: Math.round(Number(s.exit_alt_ft_agl) || 10000),
+    op: Math.round(Number(s.open_alt_ft_agl) || 4000),
+    hd: Math.round(Number(s.aircraft_heading_mag_deg) || 0),
+    mv: Number((Number(s.magnetic_variation_deg) || 0).toFixed(1)),
+    ts: Math.round(Number(s.aircraft_true_airspeed_kt) || 90),
+    cs: Number((Number(s.canopy_forward_speed_kt) || 22.6).toFixed(1)),
+    ck: Number((Number(s.canopy_drift_k) || 36).toFixed(1)),
+    sf: Number((Number(s.canopy_safety_factor_kft) || 2).toFixed(1)),
+    lp: s.landing_pattern || "left_rect",
+    dw: Math.round(Number(s.lp_alt_dw_ft) || 1000),
+    bs: Math.round(Number(s.lp_alt_base_ft) || 600),
+    fn: Math.round(Number(s.lp_alt_final_ft) || 300),
+    w: (s.wind_layers || []).slice(0, 18).map(x => [Math.round(x.alt_ft_agl), Math.round(x.dir_from_deg), Math.round(x.speed_kt)]),
+    t: (s.custom_threats || []).slice(0, 8).map(th => [th.name, th.type, Number(th.lat.toFixed(5)), Number(th.lon.toFixed(5)), Math.round(th.radius_m || 1000), Math.round(th.ceil_ft || 5000)])
+  };
+}
+
+function expandSharedMission(obj) {
+  if (!obj || obj.v !== 2) return obj;
+  return {
+    mission_name: obj.n,
+    jump_type: obj.j,
+    mission_mode: obj.m,
+    dip_lat: obj.la,
+    dip_lon: obj.lo,
+    exit_alt_ft_agl: obj.ex,
+    open_alt_ft_agl: obj.op,
+    aircraft_heading_mag_deg: obj.hd,
+    magnetic_variation_deg: obj.mv,
+    aircraft_true_airspeed_kt: obj.ts,
+    canopy_forward_speed_kt: obj.cs,
+    canopy_drift_k: obj.ck,
+    canopy_safety_factor_kft: obj.sf,
+    landing_pattern: obj.lp,
+    lp_alt_dw_ft: obj.dw,
+    lp_alt_base_ft: obj.bs,
+    lp_alt_final_ft: obj.fn,
+    wind_layers: Array.isArray(obj.w) ? obj.w.map(a => ({ alt_ft_agl: a[0], dir_from_deg: a[1], speed_kt: a[2] })) : DEFAULT_MISSION.wind_layers,
+    custom_threats: Array.isArray(obj.t) ? obj.t.map(a => ({ name: a[0], type: a[1], lat: a[2], lon: a[3], radius_m: a[4], ceil_ft: a[5] })) : []
+  };
+}
+
 function encodeMissionHash(obj) {
-  const json = JSON.stringify(obj);
+  const json = JSON.stringify(compactMissionForShare(obj));
   const bytes = new TextEncoder().encode(json);
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -2689,6 +2739,7 @@ function decodeMissionHash(hashStr) {
 }
 
 function applyImportedMission(obj, sourceLabel) {
+  obj = expandSharedMission(obj);
   if (!obj || typeof obj !== "object" || !Number.isFinite(Number(obj.dip_lat))) {
     showToast("Invalid mission data");
     return false;
@@ -2759,18 +2810,18 @@ document.getElementById("btn-share-qr")?.addEventListener("click", () => {
       box.innerHTML = `<div style="color:#0f172a;font-size:11px;padding:12px;">QR library not cached offline yet. Use <strong>Copy Share Link</strong> or reopen once online.</div>`;
       return;
     }
-    if (url.length > 2600) {
-      note.textContent = `Mission data is large (${url.length} chars). If camera won't scan, use Copy Share Link or Export JSON.`;
+    if (url.length > 1400) {
+      note.textContent = `Payload: ${url.length} chars (dense). Turn screen brightness up or use Copy Share Link.`;
     } else {
-      note.textContent = "Scan with iPhone Camera to load your exact DIP, winds, pattern, turn altitudes & threat rings.";
+      note.textContent = `Compact QR (${url.length} chars) — scan with iPhone Camera to load DIP, winds, pattern & threats.`;
     }
     new QRCode(box, {
       text: url,
-      width: 210,
-      height: 210,
+      width: 268,
+      height: 268,
       colorDark: "#000000",
       colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.L
+      correctLevel: QRCode.CorrectLevel.M
     });
   } catch (err) {
     showToast("QR generation error: " + err.message);
